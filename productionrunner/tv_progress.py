@@ -13,7 +13,7 @@ def load(conn,tenant,ticket_ids):
         'done':f'SELECT ticket_id,unit_id,operation_id FROM unit_completions WHERE tenant_id=? AND ticket_id IN ({slots})',
         'sessions':f'SELECT DISTINCT ticket_id,unit_id FROM work_sessions WHERE tenant_id=? AND ticket_id IN ({slots})',
         'outside':f"SELECT ticket_id,unit_ids FROM outside_moves WHERE tenant_id=? AND ticket_id IN ({slots}) AND kind='send'",
-        'units':f'SELECT s.ticket_id,s.id,s.state,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped,l.parent_id FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id IN ({slots})',
+        'units':f'SELECT s.ticket_id,s.id,s.state,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped,l.parent_id FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id IN ({slots})',
     }
     result={tid:{key:[] for key in queries} for tid in ids}
     for key,sql in queries.items():

@@ -53,12 +53,12 @@ def register_returns(app, db, roles_required, now, lock_ticket, event):
                 reference, reason, location = text('reference'), text('reason',1000), text('location')
                 selected = request.form.getlist('unit_id')
                 serials=[]
-                serial = db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?', (g.tenant['id'],ticket_id)).fetchone()
+                serial = db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?', (g.tenant['id'],ticket_id)).fetchone()
                 if serial:
                     if not selected or len(set(selected)) != len(selected):
                         abort(400,'Select distinct returned serials.')
                     for uid in selected:
-                        unit = db().execute("SELECT s.serial FROM fulfillment_active_units f JOIN serial_units s ON s.tenant_id=f.tenant_id AND s.id=f.unit_id WHERE f.tenant_id=? AND f.ticket_id=? AND f.record_id=? AND f.unit_id=? AND f.kind='depart'", (g.tenant['id'],ticket_id,departure['id'],uid)).fetchone()
+                        unit = db().execute("SELECT s.serial FROM fulfillment_active_units f JOIN active_serial_units s ON s.tenant_id=f.tenant_id AND s.id=f.unit_id WHERE f.tenant_id=? AND f.ticket_id=? AND f.record_id=? AND f.unit_id=? AND f.kind='depart'", (g.tenant['id'],ticket_id,departure['id'],uid)).fetchone()
                         if not unit:
                             abort(409,'Every selected serial must belong to this departure.')
                         if db().execute('SELECT 1 FROM customer_return_units WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],uid)).fetchone():
@@ -80,8 +80,8 @@ def register_returns(app, db, roles_required, now, lock_ticket, event):
                 audit_return(ticket_id,rid,'return_received',dict(departure_id=departure['id'],quantity=quantity,serials=serials,reference=reference,reason=reason,location=location),selected)
             return redirect(url_for('ticket_returns',ticket_id=ticket_id))
         departures=db().execute("SELECT f.*,f.quantity-COALESCE((SELECT SUM(r.quantity) FROM customer_returns r WHERE r.tenant_id=f.tenant_id AND r.departure_id=f.id),0) AS available FROM fulfillment_active_records f WHERE f.tenant_id=? AND f.ticket_id=? AND f.kind='depart' ORDER BY f.id",(g.tenant['id'],ticket_id)).fetchall()
-        units=db().execute("SELECT f.record_id,s.id,s.serial FROM fulfillment_active_units f JOIN serial_units s ON s.tenant_id=f.tenant_id AND s.id=f.unit_id WHERE f.tenant_id=? AND f.ticket_id=? AND f.kind='depart' AND NOT EXISTS(SELECT 1 FROM customer_return_units r WHERE r.tenant_id=f.tenant_id AND r.unit_id=f.unit_id) ORDER BY s.serial",(g.tenant['id'],ticket_id)).fetchall()
-        serial=bool(db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone())
+        units=db().execute("SELECT f.record_id,s.id,s.serial FROM fulfillment_active_units f JOIN active_serial_units s ON s.tenant_id=f.tenant_id AND s.id=f.unit_id WHERE f.tenant_id=? AND f.ticket_id=? AND f.kind='depart' AND NOT EXISTS(SELECT 1 FROM customer_return_units r WHERE r.tenant_id=f.tenant_id AND r.unit_id=f.unit_id) ORDER BY s.serial",(g.tenant['id'],ticket_id)).fetchall()
+        serial=bool(db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone())
         return render_template('ticket_returns.html',serial=serial,ticket=ticket,departures=departures,units=units,entries=history(ticket_id),decisions=DECISIONS)
 
     @app.post('/tickets/<ticket_id>/returns/<int:return_id>/review')

@@ -5,7 +5,7 @@ from flask import abort, g, redirect, render_template, request, url_for, Respons
 
 
 def units_for(conn, tenant_id, ticket_id):
-    return conn.execute('SELECT s.*, (SELECT COUNT(*) FROM unit_completions c WHERE c.tenant_id=s.tenant_id AND c.unit_id=s.id) AS completed_count FROM serial_units s WHERE s.tenant_id=? AND s.ticket_id=? ORDER BY s.serial',
+    return conn.execute('SELECT s.*, (SELECT COUNT(*) FROM unit_completions c WHERE c.tenant_id=s.tenant_id AND c.unit_id=s.id) AS completed_count FROM active_serial_units s WHERE s.tenant_id=? AND s.ticket_id=? ORDER BY s.serial',
                         (tenant_id, ticket_id)).fetchall()
 
 
@@ -73,7 +73,8 @@ def register_serials(app, db, roles_required, now):
         ticket = db().execute('SELECT t.*, p.priority AS hot_priority FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? AND t.id=?',
                               (unit['tenant_id'], unit['ticket_id'])).fetchone()
         operations = route(unit)
-        return dict(unit=unit, ticket=ticket, operations=operations,
+        from .lots import merged_into_batch
+        return dict(merged=merged_into_batch(db(),unit['tenant_id'],unit['id']),unit=unit, ticket=ticket, operations=operations,
                     next_operation=next((o for o in operations if o['completed_by_unit'] is None), None),
                     independent=all(o['completed_by_unit'] != g.user['id'] for o in operations) and not contributed(db(),unit['tenant_id'],unit['ticket_id'],unit['id'],g.user['id']))
 
@@ -152,6 +153,8 @@ def register_serials(app, db, roles_required, now):
     def issue_unit_traveler(unit_id):
         with db():
             unit = get_unit(unit_id)
+            from .lots import active
+            active(db(),g.tenant['id'],unit_id)
             unit_event(unit, 'unit_traveler_requested', 'Print/reprint requested; physical printing is not verified.')
         return redirect(url_for('unit_traveler', unit_id=unit_id))
 

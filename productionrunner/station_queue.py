@@ -17,7 +17,7 @@ def travelers(conn, tenant, station):
     for op in conn.execute('SELECT o.*,a.station_id,s.name AS station_name,u.username AS assigned_operator FROM operations o LEFT JOIN operation_assignments a ON a.tenant_id=o.tenant_id AND a.operation_id=o.id LEFT JOIN stations s ON s.tenant_id=a.tenant_id AND s.id=a.station_id LEFT JOIN users u ON u.id=a.operator_id WHERE o.tenant_id=? ORDER BY o.sequence',(tenant,)):
         operations[op['ticket_id']].append(op)
     units=defaultdict(list)
-    for unit in conn.execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? ORDER BY s.serial',(tenant,)):
+    for unit in conn.execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? ORDER BY s.serial',(tenant,)):
         units[unit['ticket_id']].append(unit)
     done=defaultdict(set)
     for row in conn.execute('SELECT unit_id,operation_id FROM unit_completions WHERE tenant_id=?',(tenant,)):

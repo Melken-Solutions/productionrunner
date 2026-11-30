@@ -315,7 +315,7 @@ def create_app(config=None):
     def scan():
         code = request.args.get('code', '').strip()
         if code.startswith('JR-U-'):
-            unit = db().execute('SELECT id FROM serial_units WHERE tenant_id=? AND id=?', (g.tenant['id'], code)).fetchone()
+            unit = db().execute('SELECT id FROM active_serial_units WHERE tenant_id=? AND id=?', (g.tenant['id'], code)).fetchone()
             if not unit:
                 abort(404, 'Unknown unit traveler.')
             return redirect(url_for('unit_detail', unit_id=code))
@@ -402,8 +402,8 @@ def create_app(config=None):
             snapshot_material(db(),g.tenant['id'],request_id,ticket_id,event)
             if lot_mode:
                 from .lots import initialize
-                try:lot_size=int(request.form.get('lot_size') or min(50,quantity))
-                except ValueError:abort(400,'Enter a whole lot size.')
+                try:lot_size=int(request.form.get('lot_size',''))
+                except ValueError:abort(400,'Choose the pieces per production lot. No automatic lot size is applied.')
                 initialize(db(),g.tenant['id'],ticket_id,quantity,lot_size)
                 event(ticket_id,'production_lots_enabled',json.dumps(dict(quantity=quantity,lot_size=lot_size)))
             if tracking == 'serial':

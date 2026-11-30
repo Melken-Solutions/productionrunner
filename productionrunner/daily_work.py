@@ -13,7 +13,7 @@ def quantity_view(conn, tenant, ticket):
     """Exclusive current-stage buckets, plus separately labelled cumulative step counts."""
     tid=ticket['id'];delivery=progress(conn,tenant,ticket)
     ops=conn.execute('SELECT o.*,s.name AS station_name FROM operations o LEFT JOIN operation_assignments a ON a.tenant_id=o.tenant_id AND a.operation_id=o.id LEFT JOIN stations s ON s.tenant_id=a.tenant_id AND s.id=a.station_id WHERE o.tenant_id=? AND o.ticket_id=? ORDER BY o.sequence',(tenant,tid)).fetchall()
-    units=conn.execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=?',(tenant,tid)).fetchall()
+    units=conn.execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=?',(tenant,tid)).fetchall()
     done=defaultdict(set)
     for r in conn.execute('SELECT unit_id,operation_id FROM unit_completions WHERE tenant_id=? AND ticket_id=?',(tenant,tid)):done[r['unit_id']].add(r['operation_id'])
     buckets=defaultdict(int);through=defaultdict(int);scrapped=0
@@ -117,8 +117,8 @@ def register(app,db,roles_required,now):
             if d['closed']:continue
             def add(group,detail,endpoint='job_progress'):
                 groups[group].append(dict(title=ticket['pn']+' · '+ticket['id'],detail=detail,url=url_for(endpoint,ticket_id=ticket['id'])))
-            travelers=db().execute("SELECT s.id,COALESCE(l.quantity,1) AS quantity FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND COALESCE(l.scrapped,0)=0 AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind='depart')",(tenant,ticket['id'])).fetchall()
-            has_units=db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?',(tenant,ticket['id'])).fetchone()
+            travelers=db().execute("SELECT s.id,COALESCE(l.quantity,1) AS quantity FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND COALESCE(l.scrapped,0)=0 AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind='depart')",(tenant,ticket['id'])).fetchall()
+            has_units=db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(tenant,ticket['id'])).fetchone()
             planned_quantity=sum(u['quantity'] for u in (travelers if has_units else [dict(id=None,quantity=d['remaining'])]) if planned.get((ticket['id'],u['id']),planned.get((ticket['id'],None),{})).get('day')==day)
             if planned_quantity:add('Planned today',f'{planned_quantity} units planned for today. Check readiness before starting.')
             earlier=sum(u['quantity'] for u in (travelers if has_units else [dict(id=None,quantity=d['remaining'])]) if (planned.get((ticket['id'],u['id']),planned.get((ticket['id'],None),{})).get('day') or '9999-99-99')<day)
@@ -126,7 +126,7 @@ def register(app,db,roles_required,now):
             target=target_for(db(),tenant,ticket);due=target['ship_date'] if target and not target['met'] else ticket['required_date']
             if due and due<=day:add('Due shipments',f"{'Overdue' if due<day else 'Due today'} · {due} · {target['remaining'] if target and not target['met'] else d['remaining']} still to ship",'delivery_detail')
             if ticket['hot_priority'] is not None:add('HOT jobs',f"HOT {ticket['hot_priority']} · {d['departed']} / {ticket['quantity']} shipped")
-            if ticket['state']=='held' or db().execute("SELECT 1 FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND s.state='held' AND COALESCE(l.scrapped,0)=0",(tenant,ticket['id'])).fetchone():add('Held work','Review hold and disposition before continuing.','ticket_detail')
+            if ticket['state']=='held' or db().execute("SELECT 1 FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND s.state='held' AND COALESCE(l.scrapped,0)=0",(tenant,ticket['id'])).fetchone():add('Held work','Review hold and disposition before continuing.','ticket_detail')
             if d['pending']:add('Waiting on production checks',f"{d['pending']} business checkpoints still open.",'delivery_detail')
             from .job_plan import first_piece_passed
             for op in db().execute('SELECT * FROM operations WHERE tenant_id=? AND ticket_id=? AND completed_by IS NULL',(tenant,ticket['id'])):

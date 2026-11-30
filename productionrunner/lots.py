@@ -14,14 +14,19 @@ def quantity(conn,tenant,uid):
     return lot['quantity'] if lot else 1
 
 
+def merged_into_batch(conn,tenant,uid):
+    return conn.execute('SELECT ticket_id FROM lot_batch_sources WHERE tenant_id=? AND unit_id=?',(tenant,uid)).fetchone()
+
+
 def active(conn,tenant,uid):
+    if merged_into_batch(conn,tenant,uid):abort(409,'This traveler was consolidated. Use the main JobRunner for remaining work.')
     lot=info(conn,tenant,uid)
     if lot and lot['scrapped']:abort(409,'This lot was scrapped. Use its replacement traveler.')
     return lot
 
 
 def enabled(conn,tenant,tid):
-    return conn.execute('SELECT 1 FROM lot_jobs WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone() is not None
+    return conn.execute('SELECT 1 FROM production_lots l JOIN active_serial_units s ON s.tenant_id=l.tenant_id AND s.id=l.unit_id WHERE l.tenant_id=? AND l.ticket_id=?',(tenant,tid)).fetchone() is not None
 
 
 def ancestors(conn,tenant,uid):
@@ -44,7 +49,8 @@ def create(conn,tenant,tid,amount,parent=None):
 def initialize(conn,tenant,tid,total,size):
     if not 1<=size<=total:abort(400,'Choose a lot size between 1 and the order quantity.')
     if (total+size-1)//size>200:abort(400,'Use a lot size that creates at most 200 travelers.')
-    conn.execute('INSERT INTO lot_jobs VALUES(?,?)',(tenant,tid))
+    if conn.execute('SELECT 1 FROM lot_batch_conversions WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone():abort(409,'This job was consolidated; keep its whole-batch traveler.')
+    conn.execute('INSERT INTO lot_jobs VALUES(?,?) ON CONFLICT(ticket_id) DO NOTHING',(tenant,tid))
     while total:
         amount=min(size,total);create(conn,tenant,tid,amount);total-=amount
 
@@ -58,7 +64,7 @@ def pending_checks(conn,tenant,tid,ids,kind):
 
 def summary(conn,tenant,ticket):
     from .fulfillment import progress
-    units=conn.execute('SELECT s.*,l.quantity,l.scrapped FROM serial_units s JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? ORDER BY s.serial',(tenant,ticket['id'])).fetchall()
+    units=conn.execute('SELECT s.*,l.quantity,l.scrapped FROM active_serial_units s JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? ORDER BY s.serial',(tenant,ticket['id'])).fetchall()
     stages=conn.execute('SELECT o.*,s.name AS station_name FROM operations o LEFT JOIN operation_assignments a ON a.tenant_id=o.tenant_id AND a.operation_id=o.id LEFT JOIN stations s ON s.tenant_id=a.tenant_id AND s.id=a.station_id WHERE o.tenant_id=? AND o.ticket_id=? ORDER BY o.sequence',(tenant,ticket['id'])).fetchall()
     completed={}
     for r in conn.execute('SELECT unit_id,operation_id FROM unit_completions WHERE tenant_id=? AND ticket_id=?',(tenant,ticket['id'])):completed.setdefault(r['unit_id'],set()).add(r['operation_id'])
@@ -72,24 +78,70 @@ def summary(conn,tenant,ticket):
                 held=sum(u['quantity'] for u in units if u['state']=='held' and not u['scrapped']),scrapped=sum(u['quantity'] for u in units if u['scrapped']))
 
 
+def consolidation_blocker(conn,tenant,ticket):
+    if ticket['tracking']!='batch' or ticket['state'] not in {'ready','in_progress'} or not enabled(conn,tenant,ticket['id']):
+        return 'Only ready or in-progress production-lot jobs can be consolidated.'
+    tid=ticket['id']
+    if conn.execute('SELECT 1 FROM lot_batch_conversions WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone():return 'This job has already been consolidated.'
+    from .delivery_schedule import ticket_schedule,request_schedule
+    if ticket_schedule(conn,tenant,tid):return 'This job has a staged delivery schedule.'
+    req=conn.execute('SELECT id FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone()
+    if not req or request_schedule(conn,tenant,req['id'])['mode']!='together':return 'The request must specify Ship all together.'
+    for table in ('unit_inspections','outside_moves','fulfillment_records','rework_cases','shipping_boxes','customer_returns'):
+        if conn.execute(f'SELECT 1 FROM {table} WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone():return 'Inspection, outside processing or downstream records prevent automatic consolidation.'
+    units=conn.execute('SELECT s.*,l.quantity,l.parent_id,l.scrapped FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=?',(tenant,tid)).fetchall()
+    if len(units)<2 or any(u['state'] not in {'ready','in_progress'} or not u['quantity'] or u['parent_id'] or u['scrapped'] for u in units) or sum(u['quantity'] for u in units)!=ticket['quantity']:return 'Traveler quantities, holds or split history require review.'
+    ops=conn.execute('SELECT * FROM operations WHERE tenant_id=? AND ticket_id=? ORDER BY sequence',(tenant,tid)).fetchall()
+    if any(o['completed_by'] is not None for o in ops):return 'Existing batch completions prevent consolidation.'
+    sets=[{c['operation_id'] for c in conn.execute('SELECT operation_id FROM unit_completions WHERE tenant_id=? AND unit_id=?',(tenant,u['id']))} for u in units]
+    if any(done!=sets[0] for done in sets):return 'All lots must have completed the same operations before merging.'
+    if sets[0]!={o['id'] for o in ops[:len(sets[0])]} or len(sets[0])>=len(ops):return 'Lots must share a completed route prefix and have remaining production work.'
+    from .work_tracking import open_sessions
+    if any(w['ticket_id']==tid for w in open_sessions(conn,tenant)):return 'Finish or stop open work sessions before merging.'
+    if any(w['operation_id'] not in sets[0] for w in conn.execute('SELECT operation_id FROM work_sessions WHERE tenant_id=? AND ticket_id=?',(tenant,tid))):return 'A remaining operation already has recorded work; finish it consistently on all lots first.'
+    from .production_calendar import assignments
+    if any(key[0]==tid and key[1] for key in assignments(conn,tenant)):return 'Remove individual traveler calendar assignments before consolidating.'
+    return None
+
+
+def consolidate(conn,tenant,ticket,actor_id,stamp,reason):
+    """Caller holds the write lock and verifies the user's role and ticket version."""
+    blocker=consolidation_blocker(conn,tenant,ticket)
+    if blocker:abort(409,blocker)
+    units=[dict(u) for u in conn.execute('SELECT s.*,l.quantity,l.parent_id,l.scrapped FROM active_serial_units s JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=?',(tenant,ticket['id']))]
+    completions=[dict(c) for c in conn.execute('SELECT * FROM unit_completions WHERE tenant_id=? AND ticket_id=?',(tenant,ticket['id']))]
+    detail=json.dumps(dict(reason=reason,previous_lots=units,original_completions=completions,quantity=ticket['quantity'],tracking='batch'))
+    event_id=conn.execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(tenant,ticket['id'],actor_id,'production_lots_consolidated',detail,stamp)).lastrowid
+    conn.execute('INSERT INTO lot_batch_conversions VALUES(?,?,?)',(tenant,ticket['id'],event_id))
+    for u in units:
+        conn.execute('INSERT INTO lot_batch_sources VALUES(?,?,?)',(tenant,ticket['id'],u['id']))
+        conn.execute('UPDATE serial_units SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,u['id']))
+    for oid in {c['operation_id'] for c in completions}:
+        last=max((c for c in completions if c['operation_id']==oid),key=lambda c:c['completed_at'])
+        conn.execute('INSERT INTO lot_batch_carried_operations VALUES(?,?,?)',(tenant,ticket['id'],oid))
+        conn.execute('UPDATE operations SET completed_by=?,completed_at=? WHERE tenant_id=? AND id=?',(last['actor_id'],last['completed_at'],tenant,oid))
+    conn.execute('UPDATE tickets SET state=?,version=version+1 WHERE tenant_id=? AND id=?',('in_progress' if completions else 'ready',tenant,ticket['id']))
+    return len(units)
+
+
 def register(app,db,roles_required,now,lock_ticket,event):
     @app.context_processor
     def context():
-        return dict(lot_info=lambda uid:info(db(),g.tenant['id'],uid),lot_quantity=lambda uid:quantity(db(),g.tenant['id'],uid),is_lot_job=lambda tid:enabled(db(),g.tenant['id'],tid),lot_check_done=lambda cid,uid:db().execute('SELECT 1 FROM lot_check_results WHERE tenant_id=? AND check_id=? AND unit_id=?',(g.tenant['id'],cid,uid)).fetchone())
+        return dict(batch_sources=lambda tid:db().execute('SELECT s.id,s.serial,l.quantity FROM lot_batch_sources b JOIN serial_units s ON s.tenant_id=b.tenant_id AND s.id=b.unit_id JOIN production_lots l ON l.tenant_id=b.tenant_id AND l.unit_id=b.unit_id WHERE b.tenant_id=? AND b.ticket_id=?',(g.tenant['id'],tid)).fetchall(),carried_operation=lambda oid:db().execute('SELECT 1 FROM lot_batch_carried_operations WHERE tenant_id=? AND operation_id=?',(g.tenant['id'],oid)).fetchone(),lot_info=lambda uid:info(db(),g.tenant['id'],uid),lot_quantity=lambda uid:quantity(db(),g.tenant['id'],uid),is_lot_job=lambda tid:enabled(db(),g.tenant['id'],tid),lot_check_done=lambda cid,uid:db().execute('SELECT 1 FROM lot_check_results WHERE tenant_id=? AND check_id=? AND unit_id=?',(g.tenant['id'],cid,uid)).fetchone())
 
     @app.get('/tickets/<ticket_id>/lots')
     @roles_required()
     def lot_dashboard(ticket_id):
         ticket=db().execute('SELECT t.*,p.priority AS hot_priority FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? AND t.id=?',(g.tenant['id'],ticket_id)).fetchone()
         if not ticket:abort(404)
-        return render_template('lots.html',ticket=ticket,lot_enabled=enabled(db(),g.tenant['id'],ticket_id),**summary(db(),g.tenant['id'],ticket))
+        return render_template('lots.html',ticket=ticket,consolidation_blocker=consolidation_blocker(db(),g.tenant['id'],ticket),lot_enabled=enabled(db(),g.tenant['id'],ticket_id),**summary(db(),g.tenant['id'],ticket))
 
     @app.post('/tickets/<ticket_id>/lots')
     @roles_required('planner','admin')
     def enable_lots(ticket_id):
         with db():
             ticket=lock_ticket(ticket_id);actor(db(),g.tenant['id'],g.user['id'])
-            if ticket['tracking']!='batch' or ticket['state']!='ready' or db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone():
+            if ticket['tracking']!='batch' or ticket['state']!='ready' or db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone():
                 abort(409,'Only an unstarted batch can switch to production lots.')
             for table in ('work_sessions','outside_moves','fulfillment_records','rework_cases'):
                 if db().execute(f'SELECT 1 FROM {table} WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone():abort(409,'This job has recorded work. Its history cannot be converted automatically.')
@@ -101,12 +153,21 @@ def register(app,db,roles_required,now,lock_ticket,event):
             event(ticket_id,'production_lots_enabled',json.dumps(dict(quantity=ticket['quantity'],lot_size=size)))
         return redirect(url_for('lot_dashboard',ticket_id=ticket_id))
 
+    @app.post('/tickets/<ticket_id>/consolidate-lots')
+    @roles_required('planner','admin')
+    def consolidate_lots(ticket_id):
+        with db():
+            ticket=lock_ticket(ticket_id);actor(db(),g.tenant['id'],g.user['id'],('planner','admin'))
+            if request.form.get('confirm')!='yes':abort(400,'Confirm consolidating these travelers into one batch for remaining work.')
+            consolidate(db(),g.tenant['id'],ticket,g.user['id'],now(),'Planner correction: ship all together as one whole batch')
+        return redirect(url_for('ticket_detail',ticket_id=ticket_id))
+
     @app.post('/lots/<unit_id>/action')
     @roles_required('operator','planner','admin')
     def lot_action(unit_id):
         with db():
             db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'],('operator','planner','admin'))
-            unit=db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],unit_id)).fetchone()
+            unit=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],unit_id)).fetchone()
             if not unit:abort(404)
             lot=active(db(),g.tenant['id'],unit_id)
             if not lot:abort(404)
@@ -149,6 +210,6 @@ def register(app,db,roles_required,now,lock_ticket,event):
                 child_event=event(unit['ticket_id'],'lot_split_inherited',json.dumps(dict(parent=unit_id,child=child,quantity=amount,reason=why)))
                 db().execute('INSERT INTO unit_event_links VALUES(?,?,?,?)',(g.tenant['id'],unit['ticket_id'],child,child_event))
             from .serials import update_unit_state
-            state=db().execute('SELECT state FROM serial_units WHERE id=? AND tenant_id=?',(unit_id,g.tenant['id'])).fetchone()[0]
+            state=db().execute('SELECT state FROM active_serial_units WHERE id=? AND tenant_id=?',(unit_id,g.tenant['id'])).fetchone()[0]
             update_unit_state(db(),unit,state)
         return redirect(url_for('lot_dashboard',ticket_id=unit['ticket_id']))

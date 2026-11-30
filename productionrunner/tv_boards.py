@@ -20,7 +20,7 @@ def board_data(conn,tenant_id,station_id=None):
     for op in conn.execute('SELECT o.*,a.station_id,s.name AS station_name,u.username AS assigned_operator FROM operations o LEFT JOIN operation_assignments a ON a.tenant_id=o.tenant_id AND a.operation_id=o.id LEFT JOIN stations s ON s.tenant_id=a.tenant_id AND s.id=a.station_id LEFT JOIN users u ON u.id=a.operator_id WHERE o.tenant_id=? ORDER BY o.sequence',(tenant_id,)):
         operations[op['ticket_id']].append(op)
     units=defaultdict(list)
-    for unit in conn.execute('SELECT * FROM serial_units WHERE tenant_id=?',(tenant_id,)):
+    for unit in conn.execute('SELECT * FROM active_serial_units WHERE tenant_id=?',(tenant_id,)):
         units[unit['ticket_id']].append(unit)
     completions=defaultdict(set)
     for done in conn.execute('SELECT unit_id,operation_id FROM unit_completions WHERE tenant_id=?',(tenant_id,)):

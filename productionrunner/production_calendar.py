@@ -63,7 +63,7 @@ def register(app,db,roles_required,lock_ticket,event):
         for t in tickets:
             delivery=progress(db(),g.tenant['id'],t)
             if delivery['closed']:continue
-            units=db().execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND COALESCE(l.scrapped,0)=0 AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind=\'depart\')',(g.tenant['id'],t['id'])).fetchall()
+            units=db().execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND COALESCE(l.scrapped,0)=0 AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind=\'depart\')',(g.tenant['id'],t['id'])).fetchall()
             jobs.append(dict(t,units=units,planned=saved.get((t['id'],None))))
             # A whole-job day is a default; traveler dates override it without double counting.
             for u in units or [dict(id=None,serial='Whole job',quantity=delivery['remaining'])]:
@@ -87,7 +87,7 @@ def register(app,db,roles_required,lock_ticket,event):
             require_active(db(),g.tenant['id'],ticket_id)
             if progress(db(),g.tenant['id'],t)['closed']:abort(409,'This job has already shipped.')
             if unit:
-                u=db().execute('SELECT s.id,COALESCE(l.scrapped,0) AS scrapped FROM serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND s.id=?',(g.tenant['id'],ticket_id,unit)).fetchone()
+                u=db().execute('SELECT s.id,COALESCE(l.scrapped,0) AS scrapped FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=? AND s.id=?',(g.tenant['id'],ticket_id,unit)).fetchone()
                 if not u or u['scrapped']:abort(404,'Active traveler unavailable.')
                 if db().execute("SELECT 1 FROM fulfillment_active_units WHERE tenant_id=? AND unit_id=? AND kind='depart'",(g.tenant['id'],unit)).fetchone():abort(409,'This traveler has already shipped.')
             event(ticket_id,'production_day_planned',json.dumps(dict(unit_id=unit,day=day,reason=reason)))

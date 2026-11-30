@@ -22,7 +22,7 @@ def register_shop_floor(app, db, roles_required):
     def context(code):
         unit = None
         if code.startswith('JR-U-'):
-            unit = db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],code)).fetchone()
+            unit = db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],code)).fetchone()
             if not unit:
                 abort(404,'Unknown unit traveler.')
             ticket = ticket_for(unit['ticket_id'])
@@ -30,7 +30,7 @@ def register_shop_floor(app, db, roles_required):
         else:
             ticket = ticket_for(code)
             operations = db().execute('SELECT * FROM operations WHERE tenant_id=? AND ticket_id=? ORDER BY sequence',(g.tenant['id'],ticket['id'])).fetchall()
-        has_units = not unit and db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket['id'])).fetchone() is not None
+        has_units = not unit and db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket['id'])).fetchone() is not None
         cancelled = db().execute('SELECT * FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket['id'])).fetchone()
         target = unit if unit else ticket
         next_op = next((o for o in operations if o['completed_by'] is None),None)
@@ -108,7 +108,7 @@ def register_shop_floor(app, db, roles_required):
         page = page_number()
         units=[]
         if data['has_units']:
-            units=db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial LIMIT 51 OFFSET ?',(g.tenant['id'],data['ticket']['id'],(page-1)*50)).fetchall()
+            units=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial LIMIT 51 OFFSET ?',(g.tenant['id'],data['ticket']['id'],(page-1)*50)).fetchall()
         if 'operator' not in g.roles:data['can_complete']=False
         return render_template('shop_work.html',**data,units=units[:50],page=page,has_more=len(units)>50)
 

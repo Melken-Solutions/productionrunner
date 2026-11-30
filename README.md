@@ -398,3 +398,8 @@ routing plans cannot be rewritten after release.
 ### Remote TV pairing
 
 Dedicated TV browsers can open `/tv/setup` and be approved from **Admin → TV devices** using a temporary code. Admins assign the board, manage its layout, request a page reload and revoke device access. Pairing is browser-bound, single-use and display-only. See [TV pairing and Raspberry Pi maintenance](docs/tv-device-pairing.md) for installation and acceptance checks. Apply the additive TV device migration before deploying this version.
+
+
+### Ship-together defaults and existing lot consolidation
+
+Ship all together now defaults to a single whole-batch traveler. Production lots require an explicit size; no hidden 50-piece fallback remains. A guarded planner/admin action consolidates compatible ship-together lots at the same route position into the main JobRunner. Original lot allocations, completions and timing records remain intact and read-only. Active workflow queries use `active_serial_units`; historical quantity reports retain source completions and exclude carried-forward batch operations from duplicate throughput. Independent inspection considers all original contributors. Staged delivery, holds, downstream records, divergent progress and open sessions block consolidation. Apply the additive lot-batch migration before deployment; perform data consolidation only after the updated app is live.

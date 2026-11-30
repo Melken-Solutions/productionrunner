@@ -59,7 +59,7 @@ def register(app,db,roles_required,now):
         job=ticket(ticket_id)
         stations=db().execute('SELECT id,name FROM stations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall()
         unit=request.values.get('unit','');picked=request.values.get('station',str(station() or ''))
-        if unit and not db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=? AND id=?',(g.tenant['id'],ticket_id,unit)).fetchone():abort(404,'Unknown unit traveler.')
+        if unit and not db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=? AND id=?',(g.tenant['id'],ticket_id,unit)).fetchone():abort(404,'Unknown unit traveler.')
         if picked and picked not in {str(s['id']) for s in stations}:abort(400,'Choose an active station.')
         if request.method=='POST':
             category=request.form.get('category');note=request.form.get('note','').strip()

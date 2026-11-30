@@ -97,13 +97,13 @@ def register_return_repairs(app,db,roles_required,now,lock_ticket,event):
                 from .lots import enabled,quantity as lot_quantity
                 if enabled(db(),g.tenant['id'],ticket_id):
                     db().execute('INSERT INTO lot_jobs VALUES(?,?)',(g.tenant['id'],tid))
-                    for original_unit in db().execute('SELECT s.id,s.serial FROM customer_return_units r JOIN serial_units s ON s.id=r.unit_id AND s.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.return_id=?',(g.tenant['id'],return_id)).fetchall():
-                        new_unit=db().execute('SELECT id FROM serial_units WHERE tenant_id=? AND ticket_id=? AND serial=?',(g.tenant['id'],tid,original_unit['serial'])).fetchone()
+                    for original_unit in db().execute('SELECT s.id,s.serial FROM customer_return_units r JOIN active_serial_units s ON s.id=r.unit_id AND s.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.return_id=?',(g.tenant['id'],return_id)).fetchall():
+                        new_unit=db().execute('SELECT id FROM active_serial_units WHERE tenant_id=? AND ticket_id=? AND serial=?',(g.tenant['id'],tid,original_unit['serial'])).fetchone()
                         db().execute('INSERT INTO production_lots(tenant_id,ticket_id,unit_id,quantity) VALUES(?,?,?,?)',(g.tenant['id'],tid,new_unit['id'],lot_quantity(db(),g.tenant['id'],original_unit['id'])))
                 db().execute('INSERT INTO ticket_drawings VALUES(?,?,?)',(g.tenant['id'],tid,part['id']))
                 db().execute('INSERT INTO return_repairs VALUES(?,?,?,?,?,?,?)',(g.tenant['id'],ticket_id,return_id,tid,g.user['id'],reason,stamp))
-                for unit in db().execute('SELECT s.id,s.serial FROM customer_return_units r JOIN serial_units s ON s.id=r.unit_id AND s.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.return_id=?',(g.tenant['id'],return_id)).fetchall():
-                    new=db().execute('SELECT id FROM serial_units WHERE ticket_id=? AND serial=?',(tid,unit['serial'])).fetchone()
+                for unit in db().execute('SELECT s.id,s.serial FROM customer_return_units r JOIN active_serial_units s ON s.id=r.unit_id AND s.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.return_id=?',(g.tenant['id'],return_id)).fetchall():
+                    new=db().execute('SELECT id FROM active_serial_units WHERE ticket_id=? AND serial=?',(tid,unit['serial'])).fetchone()
                     db().execute('INSERT INTO return_repair_units VALUES(?,?,?,?,?,?)',(g.tenant['id'],return_id,unit['id'],new['id'],ticket_id,tid))
                 dxf=db().execute('SELECT sha256 FROM part_dxf WHERE tenant_id=? AND part_revision_id=?',(g.tenant['id'],part['id'])).fetchone()
                 detail=json.dumps(dict(return_id=return_id,original_ticket_id=ticket_id,repair_ticket_id=tid,quantity=returned['quantity'],serials=serials,part_id=part['id'],drawing_sha256=part['sha256'],drawing_url=part['drawing_url'],dxf_sha256=dxf['sha256'] if dxf else None,reason=reason))

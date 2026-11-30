@@ -83,7 +83,7 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
     @roles_required()
     def outside_detail(ticket_id):
         t=ticket(ticket_id)
-        return render_template('outside.html',ticket=t,operations=operations(ticket_id),ledger=lambda op:ledger(db(),g.tenant['id'],op['id']),units=db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial',(g.tenant['id'],ticket_id)).fetchall())
+        return render_template('outside.html',ticket=t,operations=operations(ticket_id),ledger=lambda op:ledger(db(),g.tenant['id'],op['id']),units=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial',(g.tenant['id'],ticket_id)).fetchall())
 
     @app.post('/tickets/<ticket_id>/outside/<int:operation_id>/plan')
     @roles_required('planner','admin')
@@ -127,7 +127,7 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
             if not released(db(),g.tenant['id'],ticket_id):abort(409,'Planner must release the ticket first.')
             op=next(o for o in operations(ticket_id) if o['id']==operation_id)
             moves=ledger(db(),g.tenant['id'],operation_id)
-            units=db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchall()
+            units=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchall()
             notes=text('notes',4000);stamp=now();ids=[]
             purchase_order=request.form.get('purchase_order',plan['reference'] or '').strip()
             if len(purchase_order)>200 or any(ord(ch)<32 for ch in purchase_order):abort(400,'Purchase Order Number must be at most 200 characters without control characters.')

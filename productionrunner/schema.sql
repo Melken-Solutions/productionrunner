@@ -829,3 +829,27 @@ CREATE TABLE IF NOT EXISTS tv_pairings (
  expires_at REAL NOT NULL, device_id TEXT REFERENCES tv_devices(id), claimed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS tv_pairings_expiry ON tv_pairings(expires_at);
+
+CREATE TABLE IF NOT EXISTS lot_batch_conversions (
+ tenant_id INTEGER NOT NULL,ticket_id TEXT PRIMARY KEY,event_id INTEGER NOT NULL,
+ UNIQUE(tenant_id,ticket_id),
+ FOREIGN KEY(tenant_id,ticket_id,event_id) REFERENCES events(tenant_id,ticket_id,id)
+);
+CREATE TABLE IF NOT EXISTS lot_batch_sources (
+ tenant_id INTEGER NOT NULL,ticket_id TEXT NOT NULL,unit_id TEXT PRIMARY KEY,
+ FOREIGN KEY(tenant_id,ticket_id) REFERENCES lot_batch_conversions(tenant_id,ticket_id),
+ FOREIGN KEY(tenant_id,ticket_id,unit_id) REFERENCES serial_units(tenant_id,ticket_id,id)
+);
+CREATE INDEX IF NOT EXISTS lot_batch_sources_ticket ON lot_batch_sources(tenant_id,ticket_id);
+CREATE TABLE IF NOT EXISTS lot_batch_carried_operations (
+ tenant_id INTEGER NOT NULL,ticket_id TEXT NOT NULL,operation_id INTEGER PRIMARY KEY,
+ FOREIGN KEY(tenant_id,ticket_id) REFERENCES lot_batch_conversions(tenant_id,ticket_id),
+ FOREIGN KEY(tenant_id,ticket_id,operation_id) REFERENCES operations(tenant_id,ticket_id,id)
+);
+CREATE VIEW IF NOT EXISTS active_serial_units AS SELECT s.* FROM serial_units s WHERE NOT EXISTS(SELECT 1 FROM lot_batch_sources b WHERE b.tenant_id=s.tenant_id AND b.unit_id=s.id);
+CREATE TRIGGER IF NOT EXISTS lot_batch_conversions_no_update BEFORE UPDATE ON lot_batch_conversions BEGIN SELECT RAISE(ABORT,'Consolidation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS lot_batch_conversions_no_delete BEFORE DELETE ON lot_batch_conversions BEGIN SELECT RAISE(ABORT,'Consolidation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS lot_batch_sources_no_update BEFORE UPDATE ON lot_batch_sources BEGIN SELECT RAISE(ABORT,'Consolidation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS lot_batch_sources_no_delete BEFORE DELETE ON lot_batch_sources BEGIN SELECT RAISE(ABORT,'Consolidation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS lot_batch_carried_operations_no_update BEFORE UPDATE ON lot_batch_carried_operations BEGIN SELECT RAISE(ABORT,'Consolidation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS lot_batch_carried_operations_no_delete BEFORE DELETE ON lot_batch_carried_operations BEGIN SELECT RAISE(ABORT,'Consolidation history is immutable'); END;

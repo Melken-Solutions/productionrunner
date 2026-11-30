@@ -1,0 +1,8 @@
+{% set staged=request_delivery_schedule(tracking_entry.id).mode=='staged' %}
+<div data-quantity-tracking data-total="{{ tracking_entry.quantity }}">
+<p><strong>Delivery plan: {{ 'Produce & ship in stages' if staged else 'Ship all together' }}</strong></p>
+<label>Quantity tracking<select name="tracking"><option value="batch" {% if staged %}disabled{% else %}selected{% endif %}>Whole batch — one traveler for all {{ tracking_entry.quantity }} pieces</option><option value="lot" {% if staged %}selected{% endif %}>Production lots — choose smaller run quantities</option><option value="serial">Independent serial units</option></select></label>
+<label data-lot-quantity {% if not staged %}hidden{% endif %}>Pieces per production lot<input name="lot_size" type="number" min="1" max="{{ tracking_entry.quantity }}" step="1" {% if staged %}required{% else %}disabled{% endif %} placeholder="Choose a run quantity"></label>
+<p data-traveler-summary role="status">{% if staged %}Choose a lot quantity to see how many travelers will be created.{% else %}One traveler will carry all {{ tracking_entry.quantity }} pieces. No automatic split.{% endif %}</p>
+<p>Production lots are optional for shipping together. Choose them only if you want separate production travelers. Production lots and shipment quantities are separate decisions.</p>
+</div>

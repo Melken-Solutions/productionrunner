@@ -33,6 +33,10 @@ def open_sessions(conn,tenant):
 
 def contributed(conn,tenant,tid,uid,user):
     from .lots import ancestors
+    if uid is None:
+        sources=conn.execute('SELECT unit_id FROM lot_batch_sources WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchall()
+        for source in sources:
+            if contributed(conn,tenant,tid,source['unit_id'],user) or conn.execute('SELECT 1 FROM unit_completions WHERE tenant_id=? AND unit_id=? AND actor_id=?',(tenant,source['unit_id'],user)).fetchone():return True
     if uid and any(contributed(conn,tenant,tid,parent,user) for parent in ancestors(conn,tenant,uid)[:1]):
         return True
     if uid and conn.execute('SELECT 1 FROM rework_cases WHERE tenant_id=? AND unit_id=? AND completed_by=?',(tenant,uid,user)).fetchone():return True
@@ -107,7 +111,7 @@ def register_work_tracking(app,db,roles_required,now,event):
 
     def target(code):
         uid=code if code.startswith('JR-U-') else None
-        unit=db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],uid)).fetchone() if uid else None
+        unit=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],uid)).fetchone() if uid else None
         if uid and not unit:abort(404)
         if unit:
             from .lots import active
@@ -117,7 +121,7 @@ def register_work_tracking(app,db,roles_required,now,event):
         if not ticket:abort(404)
         from .production_controls import require_active
         require_active(db(),g.tenant['id'],tid)
-        if not unit and db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone():abort(409,'Open an individual serial traveler.')
+        if not unit and db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone():abort(409,'Open an individual serial traveler.')
         op=db().execute('SELECT o.* FROM operations o WHERE o.tenant_id=? AND o.ticket_id=? AND '+('NOT EXISTS(SELECT 1 FROM unit_completions c WHERE c.tenant_id=o.tenant_id AND c.operation_id=o.id AND c.unit_id=?)' if unit else 'o.completed_by IS NULL')+' ORDER BY o.sequence LIMIT 1',(g.tenant['id'],tid,uid) if unit else (g.tenant['id'],tid)).fetchone()
         return ticket,unit,op
 

@@ -280,7 +280,7 @@ def register_shipping(app, db, roles_required, now, event):
                 units=[]
                 for box in group:
                     if not db().execute("SELECT 1 FROM fulfillment_active_records WHERE tenant_id=? AND id=? AND kind='pack'",(g.tenant['id'],box['pack_record_id'])).fetchone():abort(409,'Packing record was reversed.')
-                    units.extend(db().execute("SELECT s.id,s.serial,s.state FROM fulfillment_active_units f JOIN serial_units s ON s.tenant_id=f.tenant_id AND s.id=f.unit_id WHERE f.tenant_id=? AND f.record_id=? AND f.kind='pack'",(g.tenant['id'],box['pack_record_id'])).fetchall())
+                    units.extend(db().execute("SELECT s.id,s.serial,s.state FROM fulfillment_active_units f JOIN active_serial_units s ON s.tenant_id=f.tenant_id AND s.id=f.unit_id WHERE f.tenant_id=? AND f.record_id=? AND f.kind='pack'",(g.tenant['id'],box['pack_record_id'])).fetchall())
                 if state['serial']:
                     from .lots import quantity as lot_quantity
                     if sum(lot_quantity(db(),g.tenant['id'],u['id']) for u in units)!=quantity or len({u['id'] for u in units})!=len(units):abort(409,'Traveler manifest quantity mismatch.')

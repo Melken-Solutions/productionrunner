@@ -71,10 +71,10 @@ def register_controls(app, db, roles_required, now, lock_ticket):
         unit_id = request.form.get('unit_id') or None
         with db():
             ticket = lock_ticket(ticket_id)
-            has_units = db().execute('SELECT 1 FROM serial_units WHERE tenant_id=? AND ticket_id=?', (g.tenant['id'], ticket_id)).fetchone()
+            has_units = db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?', (g.tenant['id'], ticket_id)).fetchone()
             target = ticket
             if has_units:
-                target = db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND ticket_id=? AND id=?', (g.tenant['id'], ticket_id, unit_id)).fetchone()
+                target = db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? AND id=?', (g.tenant['id'], ticket_id, unit_id)).fetchone()
                 if not target:
                     abort(404, 'Choose a unit belonging to this ticket.')
                 from .lots import active
@@ -159,7 +159,7 @@ def register_controls(app, db, roles_required, now, lock_ticket):
             db().execute('UPDATE rework_cases SET inspector_id=?,result=?,inspection_notes=?,inspected_at=?,version=version+1 WHERE id=?', (g.user['id'], result, notes, now(), case_id))
             state = 'accepted' if result == 'pass' else 'held'
             if case['unit_id']:
-                unit = db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND id=?', (g.tenant['id'], case['unit_id'])).fetchone()
+                unit = db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND id=?', (g.tenant['id'], case['unit_id'])).fetchone()
                 from .lots import info
                 if result=='pass' and info(db(),g.tenant['id'],unit['id']):
                     pending=db().execute('SELECT COUNT(*) FROM operations o WHERE o.tenant_id=? AND o.ticket_id=? AND NOT EXISTS(SELECT 1 FROM unit_completions c WHERE c.tenant_id=o.tenant_id AND c.operation_id=o.id AND c.unit_id=?)',(g.tenant['id'],unit['ticket_id'],unit['id'])).fetchone()[0]
