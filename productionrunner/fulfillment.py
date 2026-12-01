@@ -15,6 +15,21 @@ def progress(conn, tenant, ticket):
     return dict(packed=packed, departed=departed, remaining=ticket['quantity']-departed, accepted=accepted, available=accepted-packed, waiting=packed-departed, serial=bool(units['total']), pending=pending, closed=closed, status=status)
 
 
+
+def packing_checks(conn,tenant,tid):
+    from .job_plan import current
+    plan=current(conn,tenant,tid)
+    checks=['Correct part and revision','Quantity checked; parts have no visible damage','Packaging protects the parts','Package identification and required documents are correct']
+    if plan:checks.extend(line.strip() for line in plan['data']['packing']['criteria'].splitlines() if line.strip())
+    return plan,checks
+
+
+def packing_evidence(conn,tenant,tid):
+    plan,checks=packing_checks(conn,tenant,tid)
+    if request.form.get('packing_plan_id')!=str(plan['id'] if plan else 0):abort(409,'The packing plan changed. Reload and review it.')
+    if any(request.form.get(f'packing_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve all packing checks before confirming packed.')
+    return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=request.form.get('notes','').strip()))
+
 def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
     @app.context_processor
     def context():
@@ -59,6 +74,17 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
         if latest and db().execute('SELECT 1 FROM customer_returns WHERE tenant_id=? AND departure_id=?',(g.tenant['id'],latest)).fetchone():
             latest = None
         return render_template('delivery.html', ticket=ticket, delivery=delivery, checks=checks, history=history, units=units, reversible_id=latest, started={h['kind'] for h in history}, return_quantity=db().execute('SELECT COALESCE(SUM(quantity),0) FROM customer_returns WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()[0])
+
+    @app.get('/packing/<ticket_id>')
+    @roles_required('operator','planner','admin')
+    def packing_work(ticket_id):
+        ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id)).fetchone()
+        if not ticket:abort(404)
+        state=progress(db(),g.tenant['id'],ticket)
+        plan,checks=packing_checks(db(),g.tenant['id'],ticket_id)
+        units=db().execute("SELECT s.* FROM active_serial_units s WHERE s.tenant_id=? AND s.ticket_id=? AND s.state='accepted' AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind='pack') AND NOT EXISTS(SELECT 1 FROM production_lots l WHERE l.tenant_id=s.tenant_id AND l.unit_id=s.id AND l.scrapped=1) ORDER BY s.serial",(g.tenant['id'],ticket_id)).fetchall()
+        pending=db().execute("SELECT c.* FROM fulfillment_checks c WHERE tenant_id=? AND ticket_id=? AND stage='pack' AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id)",(g.tenant['id'],ticket_id)).fetchall()
+        return render_template('packing_work.html',ticket=ticket,delivery=state,plan=plan,packing_checks=checks,units=units,pending=pending)
 
     @app.post('/tickets/<ticket_id>/delivery/checks')
     @roles_required('planner', 'admin')
@@ -154,7 +180,8 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             abort(404)
         if request.form.get('confirm') != 'yes':
             abort(400, 'Confirm the physical action before recording it.')
-        notes = text('notes', 1000)
+        touch_pack = kind=='pack' and request.form.get('touch_packing')=='yes'
+        notes = text('notes', 1000, required=not touch_pack)
         destination = text('destination') if kind == 'depart' else ''
         reference = text('reference') if kind == 'depart' else ''
         method = request.form.get('method', '') if kind == 'depart' else ''
@@ -172,6 +199,10 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             from .lots import pending_checks
             if pending_checks(db(),g.tenant['id'],ticket_id,request.form.getlist('unit_id'),kind):
                 abort(409, 'Complete the required checkpoints for the selected lots and stage first.')
+            if touch_pack:
+                pack_evidence=packing_evidence(db(),g.tenant['id'],ticket_id)
+                notes=notes or 'Packing checks passed; physical packing confirmed.'
+                event(ticket_id,'packing_checks_recorded',pack_evidence)
             from .job_plan import evidence
             evidence(db(),g.tenant['id'],ticket_id,'packing' if kind=='pack' else 'shipping',event)
             selected = request.form.getlist('unit_id')
@@ -216,4 +247,4 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             if kind == 'depart' and state['departed'] + quantity == ticket['quantity']:
                 event(ticket_id, 'delivery_closed', 'All requested units physically departed; production acceptance remains preserved.')
             touch(ticket_id)
-        return redirect(url_for('delivery_detail', ticket_id=ticket_id))
+        return redirect(url_for('packing_work' if touch_pack else 'delivery_detail', ticket_id=ticket_id))
