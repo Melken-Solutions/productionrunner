@@ -30,6 +30,21 @@ def packing_evidence(conn,tenant,tid):
     if any(request.form.get(f'packing_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve all packing checks before confirming packed.')
     return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=request.form.get('notes','').strip()))
 
+
+def departure_checks(conn,tenant,tid):
+    from .job_plan import current
+    plan=current(conn,tenant,tid)
+    checks=['Correct packed parts and quantity','Destination and shipment reference verified','Labels and required documents are correct','Packaging is intact and shipment is approved to leave']
+    if plan:checks.extend(line.strip() for line in plan['data']['shipping']['criteria'].splitlines() if line.strip())
+    return plan,checks
+
+
+def departure_evidence(conn,tenant,tid):
+    plan,checks=departure_checks(conn,tenant,tid)
+    if request.form.get('departure_plan_id')!=str(plan['id'] if plan else 0):abort(409,'The departure plan changed. Reload and review it.')
+    if any(request.form.get(f'departure_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve every departure check before recording departure.')
+    return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=request.form.get('notes','').strip()))
+
 def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
     @app.context_processor
     def context():
@@ -85,6 +100,21 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
         units=db().execute("SELECT s.* FROM active_serial_units s WHERE s.tenant_id=? AND s.ticket_id=? AND s.state='accepted' AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind='pack') AND NOT EXISTS(SELECT 1 FROM production_lots l WHERE l.tenant_id=s.tenant_id AND l.unit_id=s.id AND l.scrapped=1) ORDER BY s.serial",(g.tenant['id'],ticket_id)).fetchall()
         pending=db().execute("SELECT c.* FROM fulfillment_checks c WHERE tenant_id=? AND ticket_id=? AND stage='pack' AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id)",(g.tenant['id'],ticket_id)).fetchall()
         return render_template('packing_work.html',ticket=ticket,delivery=state,plan=plan,packing_checks=checks,units=units,pending=pending)
+
+    @app.get('/departure/<ticket_id>')
+    @roles_required('operator','planner','admin')
+    def departure_work(ticket_id):
+        ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id)).fetchone()
+        if not ticket:abort(404)
+        state=progress(db(),g.tenant['id'],ticket)
+        plan,checks=departure_checks(db(),g.tenant['id'],ticket_id)
+        units=db().execute("SELECT s.* FROM active_serial_units s WHERE s.tenant_id=? AND s.ticket_id=? AND s.state='accepted' AND EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind='pack') AND NOT EXISTS(SELECT 1 FROM fulfillment_active_units f WHERE f.tenant_id=s.tenant_id AND f.unit_id=s.id AND f.kind='depart') ORDER BY s.serial",(g.tenant['id'],ticket_id)).fetchall()
+        destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall()
+        shipping=db().execute('SELECT * FROM shipping_plans WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
+        source=db().execute('SELECT destination FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
+        boxed=db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(g.tenant['id'],ticket_id)).fetchone()
+        pending=db().execute("SELECT c.* FROM fulfillment_checks c WHERE tenant_id=? AND ticket_id=? AND stage='depart' AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id)",(g.tenant['id'],ticket_id)).fetchall()
+        return render_template('departure_work.html',ticket=ticket,delivery=state,plan=plan,departure_checks=checks,units=units,destinations=destinations,shipping=shipping,source=source,boxed=boxed,pending=pending)
 
     @app.post('/tickets/<ticket_id>/delivery/checks')
     @roles_required('planner', 'admin')
@@ -181,8 +211,9 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
         if request.form.get('confirm') != 'yes':
             abort(400, 'Confirm the physical action before recording it.')
         touch_pack = kind=='pack' and request.form.get('touch_packing')=='yes'
-        notes = text('notes', 1000, required=not touch_pack)
-        destination = text('destination') if kind == 'depart' else ''
+        touch_depart = kind=='depart' and request.form.get('touch_departure')=='yes'
+        notes = text('notes', 1000, required=not (touch_pack or touch_depart))
+        destination = text('destination',required=not (touch_depart and request.form.get('destination_id') not in {'','other',None})) if kind == 'depart' else ''
         reference = text('reference') if kind == 'depart' else ''
         method = request.form.get('method', '') if kind == 'depart' else ''
         if kind == 'depart' and method not in {'external', 'internal', 'pickup'}:
@@ -190,6 +221,11 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
         with db():
             ticket = lock_ticket(ticket_id)
             actor(('operator', 'planner', 'admin'))
+            if touch_depart and request.form.get('destination_id') not in {'','other',None}:
+                if not request.form['destination_id'].isascii() or not request.form['destination_id'].isdigit():abort(400,'Choose a valid destination.')
+                dest=db().execute('SELECT name,address FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],request.form.get('destination_id'))).fetchone()
+                if not dest:abort(400,'Choose an active destination in your organization.')
+                destination=dest['name']+' — '+dest['address']
             state = progress(db(), g.tenant['id'], ticket)
             if state['closed']:
                 abort(409, 'All units have already departed.')
@@ -199,6 +235,10 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             from .lots import pending_checks
             if pending_checks(db(),g.tenant['id'],ticket_id,request.form.getlist('unit_id'),kind):
                 abort(409, 'Complete the required checkpoints for the selected lots and stage first.')
+            if touch_depart:
+                departure_result=departure_evidence(db(),g.tenant['id'],ticket_id)
+                notes=notes or 'Departure checks passed; physical departure confirmed.'
+                event(ticket_id,'departure_checks_recorded',departure_result)
             if touch_pack:
                 pack_evidence=packing_evidence(db(),g.tenant['id'],ticket_id)
                 notes=notes or 'Packing checks passed; physical packing confirmed.'
@@ -247,4 +287,4 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             if kind == 'depart' and state['departed'] + quantity == ticket['quantity']:
                 event(ticket_id, 'delivery_closed', 'All requested units physically departed; production acceptance remains preserved.')
             touch(ticket_id)
-        return redirect(url_for('packing_work' if touch_pack else 'delivery_detail', ticket_id=ticket_id))
+        return redirect(url_for('packing_work' if touch_pack else 'departure_work' if touch_depart else 'delivery_detail', ticket_id=ticket_id))

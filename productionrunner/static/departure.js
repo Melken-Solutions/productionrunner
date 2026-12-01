@@ -1,0 +1,1 @@
+(()=>{const select=document.querySelector('[name=destination_id]'),field=document.querySelector('[data-other-destination]');if(!select||!field)return;function update(){const other=select.value==='other';field.hidden=!other;field.querySelector('input').required=other;field.querySelector('input').disabled=!other;}select.addEventListener('change',update);update();})();

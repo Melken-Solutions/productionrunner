@@ -11,5 +11,5 @@
 <details><summary>Add a note (optional)</summary><label>Note<textarea name="notes" maxlength="1000"></textarea></label></details>
 <label class="check inspection-confirm"><input type="checkbox" name="confirm" value="yes" required>These pieces are physically packed.</label><button data-pack-submit>Confirm packed</button><p>Records packing only. Shipment labels and physical departure are separate.</p>
 </form>{% endif %}
-<p><a class="button secondary" href="{{ url_for('ticket_shipping',ticket_id=ticket.id) }}">Boxes &amp; labels</a></p>
+{% if delivery.waiting>0 %}<p><a class="button" href="{{ url_for('departure_work',ticket_id=ticket.id) }}">Record physical departure</a></p>{% endif %}<p><a class="button secondary" href="{{ url_for('ticket_shipping',ticket_id=ticket.id) }}">Boxes &amp; labels</a></p>
 <p><a href="{{ url_for('delivery_detail',ticket_id=ticket.id) }}">Checkpoints, departure &amp; history</a> · <a href="{{ url_for('ticket_detail',ticket_id=ticket.id) }}">Full traveler</a></p>{% endblock %}
