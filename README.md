@@ -450,3 +450,5 @@ Admin → Pieces produced & shipped compares final accepted production and physi
 ### Planner job template library
 
 `/job-templates` gives organization planners/admins a searchable list of the latest approved plan per active catalog part revision. Use template opens New Request with that PN/revision selected so the existing approved-template loader supplies the plan. Inactive/stale template dependencies disable reuse; withdrawn templates and archived parts are excluded. Quantity, dates and ERP references belong to the new request. Navigation, Requests and New Request link to the library; approval and release checks remain in effect.
+
+Requests (`/requests`) supports search, stage/source/item-type filters and newest-first, oldest-first, required-date, PN and stage sorting in both open and all views. GET controls retain the selected view; tabs retain filters, and Reset clears filters within the view. Tenant and role boundaries remain unchanged.

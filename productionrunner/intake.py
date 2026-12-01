@@ -126,9 +126,8 @@ def register_intake(app, db, roles_required, now):
         view = request.args.get('view', 'open')
         if view not in {'open', 'all'}:
             abort(400)
-        entries = db().execute('SELECT * FROM intake_requests WHERE tenant_id=? ORDER BY CASE status WHEN \'preparing\' THEN 0 WHEN \'approved\' THEN 1 ELSE 2 END,required_date=\'\',required_date,created_at,id', (g.tenant['id'],)).fetchall()
-        entries = [row for row in entries if view == 'all' or row['status'] in {'preparing', 'approved'}]
-        return render_template('intake_queue.html', entries=entries, view=view)
+        from .request_queue import select
+        return render_template('intake_queue.html', view=view, **select(db(),g.tenant['id'],view,request.args))
 
     @app.route('/requests/new', methods=['GET', 'POST'])
     @roles_required('planner', 'admin')
