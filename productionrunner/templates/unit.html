@@ -11,14 +11,6 @@
 <form class="stack" method="post" action="{{ url_for('complete_unit', unit_id=unit.id) }}">
 <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ unit.version }}"><input type="hidden" name="operation_id" value="{{ next_operation.id }}">
 {% include 'lot_confirmation.html' %}{% with plan_key=next_operation.id %}{% include 'plan_evidence.html' %}{% endwith %}<label class="check"><input type="checkbox" name="confirm" value="yes" required>{{ unit.serial }} · {{ lot_quantity(unit.id) }} units completed {{ next_operation.name }}.</label><button>Record quantity completed</button></form>{% endif %}</section>
-<section class="card"><h2>Independent unit inspection</h2>
-{% if not cancellation_for(ticket) and unit.state == 'awaiting_inspection' and 'inspector' in g.roles and independent %}
-<form class="stack" method="post" action="{{ url_for('inspect_unit', unit_id=unit.id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ unit.version }}">
-<label>Result<select name="result" required><option value="">Choose</option><option value="pass">Pass — accept this unit</option><option value="fail">Fail — hold this unit</option></select></label>
-{% with lot_inspection=true %}{% include 'lot_confirmation.html' %}{% endwith %}{% with plan_key='inspection' %}{% include 'plan_evidence.html' %}{% endwith %}<label>Inspection evidence<textarea name="notes" required maxlength="4000"></textarea></label><button>Record unit inspection</button></form>
-{% elif unit.state == 'accepted' %}<p>This unit is accepted. See evidence below.</p>
-{% elif unit.state == 'held' %}<p class="alert">This unit is held. Segregate it. An admin can authorize documented rework and independent reinspection.</p>
-{% elif not independent and 'inspector' in g.roles %}<p>You performed production on this unit. Another inspector must inspect it.</p>
-{% else %}<p>Complete this unit’s route, then an independent inspector records its result.</p>{% endif %}</section>
+{% include 'inspection_entry.html' %}
 <section class="card"><h2>This unit’s audit history</h2><ol>{% for e in events %}<li><strong>{{ e.action|replace('_',' ') }}</strong> · {{ e.username }}<p class="preserve">{{ e.detail }}</p><small>{{ e.created_at }}</small></li>{% else %}<li>No actions recorded yet.</li>{% endfor %}</ol></section>
 {% include 'production_controls.html' %}{% include 'delivery_summary.html' %}{% endblock %}

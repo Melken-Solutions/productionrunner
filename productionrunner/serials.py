@@ -129,17 +129,12 @@ def register_serials(app, db, roles_required, now):
             unit = lock_unit(unit_id)
             if unit['state'] != 'awaiting_inspection':
                 abort(409, 'Complete this unit’s route before inspection.')
-            from .work_tracking import contributed
-            if contributed(db(),unit['tenant_id'],unit['ticket_id'],unit_id,g.user['id']):
-                abort(403,'A station work contributor cannot inspect this unit.')
-            if any(o['completed_by_unit'] == g.user['id'] for o in route(unit)):
-                abort(403, 'A production contributor cannot inspect this unit.')
+            from .inspection_policy import authorize
             from .lots import info,quantity
-            if info(db(),g.tenant['id'],unit_id) and request.form.get('inspected_quantity')!=str(quantity(db(),g.tenant['id'],unit_id)):
-                abort(400,'Confirm the quantity inspected on this lot.')
-            result, notes = request.form.get('result'), request.form.get('notes', '').strip()
-            if result not in {'pass', 'fail'} or not notes or len(notes) > 4000:
-                abort(400, 'Choose pass or fail and record evidence (up to 4000 characters).')
+            if info(db(),g.tenant['id'],unit_id) and request.form.get('inspected_quantity')!=str(quantity(db(),g.tenant['id'],unit_id)):abort(400,'Confirm the quantity inspected on this lot.')
+            notes=authorize(db(),g.tenant['id'],unit['ticket_id'],g.user['id'],now(),unit_id)
+            result=request.form.get('result')
+            if result not in {'pass','fail'}:abort(400,'Choose pass or fail.')
             from .job_plan import evidence
             evidence(db(),unit['tenant_id'],unit['ticket_id'],'inspection',lambda tid,action,detail:unit_event(unit,action,detail),unit_id,passing=result=='pass')
             db().execute('INSERT INTO unit_inspections VALUES(?,?,?,?,?,?,?)',

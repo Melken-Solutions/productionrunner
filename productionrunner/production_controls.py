@@ -125,7 +125,9 @@ def register_controls(app, db, roles_required, now, lock_ticket):
     def rework_detail(case_id):
         case = get_case(case_id)
         ticket = db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?', (g.tenant['id'], case['ticket_id'])).fetchone()
-        return render_template('rework.html', case=case, ticket=ticket, independent=independent(case))
+        from .inspection_policy import assessment
+        status=assessment(db(),g.tenant['id'],case['ticket_id'],g.user['id'],case['unit_id'])
+        return render_template('rework.html', case=case, ticket=ticket, independent=status['allowed'],inspection_status=status)
 
     @app.post('/rework/<int:case_id>/complete')
     @roles_required('operator')
@@ -152,8 +154,8 @@ def register_controls(app, db, roles_required, now, lock_ticket):
             case = locked_case(case_id)
             if not case['completed_by']:
                 abort(409, 'Complete the repair before reinspection.')
-            if not independent(case):
-                abort(403, 'An original production or rework contributor cannot inspect this work.')
+            from .inspection_policy import authorize
+            notes=authorize(db(),g.tenant['id'],case['ticket_id'],g.user['id'],now(),case['unit_id'])
             from .job_plan import evidence
             evidence(db(),g.tenant['id'],case['ticket_id'],'inspection',lambda tid,action,detail:event(tid,case['unit_id'],action,detail),case['unit_id'],passing=result=='pass')
             db().execute('UPDATE rework_cases SET inspector_id=?,result=?,inspection_notes=?,inspected_at=?,version=version+1 WHERE id=?', (g.user['id'], result, notes, now(), case_id))

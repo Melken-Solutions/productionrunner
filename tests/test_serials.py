@@ -56,7 +56,7 @@ def test_units_travel_and_progress_independently(app):
     assert inspect(client, units[1]).status_code == 302
     assert rows(app, 'SELECT state FROM tickets')[0][0] == 'accepted'
     assert len(rows(app, 'SELECT * FROM unit_inspections')) == 2
-    assert len(rows(app, 'SELECT * FROM unit_event_links')) == 8
+    assert len(rows(app, 'SELECT * FROM unit_event_links')) == 10
     assert not rows(app, 'SELECT * FROM inspections')
     assert not rows(app, 'SELECT * FROM operations WHERE completed_by IS NOT NULL')
     assert not rows(app, 'PRAGMA foreign_key_check')

@@ -97,7 +97,7 @@ def test_serial_rework_changes_only_target_and_aggregates_parent(app):
     assert [r[0] for r in rows(app, 'SELECT state FROM serial_units ORDER BY serial')] == ['accepted', 'accepted']
     assert rows(app, 'SELECT version FROM serial_units WHERE id=?', (units[1]['id'],))[0][0] == 4
     assert rows(app, 'SELECT result FROM unit_inspections WHERE unit_id=?', (units[0]['id'],))[0][0] == 'fail'
-    assert len(rows(app, 'SELECT * FROM unit_event_links WHERE unit_id=?', (units[0]['id'],))) == 6
+    assert len(rows(app, 'SELECT * FROM unit_event_links WHERE unit_id=?', (units[0]['id'],))) == 8
 
 
 def test_cancel_blocks_batch_and_labels_queue_and_print(app):

@@ -39,6 +39,10 @@ def parse(form, previous=None):
         for stage in STAGES:
             value = plan.get(stage, {})
             cleaned[stage] = dict(station_id=int(value.get('station_id') or 0), criteria=str(value.get('criteria', '')).strip())
+            if stage=='inspection':
+                for flag in ('independent_required','measurements_required'):
+                    if flag in value and not isinstance(value[flag],bool):abort(400,'Inspection requirement flags must be true or false.')
+                    if flag in value:cleaned[stage][flag]=value[flag]
             cleaned[stage].update(provenance(value))
             if len(cleaned[stage]['criteria']) > 2000:
                 raise ValueError

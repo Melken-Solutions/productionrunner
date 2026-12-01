@@ -32,6 +32,9 @@ def evidence(conn,tenant,tid,key,event,unit=None,passing=True):
     if isinstance(key,int):require_first_piece(conn,tenant,tid,key)
     elif not conn.execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,step['station_id'])).fetchone():abort(409,'The planned final-stage station is inactive. Contact Admin.')
     value=request.form.get('plan_evidence','').strip()
+    if key=='inspection' and request.form.get('touch_inspection')=='yes':
+        from .inspection_policy import touch_evidence
+        value=touch_evidence(conn,tenant,tid)
     choice=request.form.get('verification_result')
     if choice is not None:
         choices={'checks_passed':'All listed checks passed; operator confirmed no measured values required','measurements':'Checks passed; measured results','recorded':'Checks passed; identified check sheet','other':'Other verification'}
@@ -96,6 +99,7 @@ def register_job_plan(app,db,roles_required,now,lock_ticket,event):
                     criteria=request.form.get(stage+'_criteria','').strip()
                     if not station or not 1<=len(criteria)<=2000:abort(400,'Choose an active station and instructions/acceptance criteria for inspection, packing and shipping.')
                     data[stage]=dict(station_id=station['id'],station_name=station['name'],criteria=criteria)
+                data['inspection'].update(independent_required=request.form.get('inspection_independent')=='yes',measurements_required=request.form.get('inspection_measurements')=='yes')
                 reason=request.form.get('reason','').strip()
                 if not 1<=len(reason)<=500:abort(400,'Record the reason for this plan revision.')
                 before=current(db(),g.tenant['id'],ticket_id)

@@ -232,6 +232,8 @@ def create_app(config=None):
     register_account_security(app, db)
     from .shipping import register_shipping
     register_shipping(app, db, roles_required, now, event)
+    from .inspection_policy import register as register_inspection_policy
+    register_inspection_policy(app,db,roles_required,now,lock_ticket)
     from .serials import create_units, units_for, register_serials
     register_serials(app, db, roles_required, now)
     from . import operation_templates
@@ -475,14 +477,10 @@ def create_app(config=None):
                 abort(409, 'Use the individual unit traveler for production and inspection.')
             if ticket['state'] != 'awaiting_inspection':
                 abort(409, 'Complete all production operations before inspection.')
-            from .work_tracking import contributed
-            if contributed(db(),g.tenant['id'],ticket_id,None,g.user['id']):
-                abort(403,'A station work contributor cannot inspect this batch.')
-            if db().execute('SELECT 1 FROM operations WHERE ticket_id=? AND tenant_id=? AND completed_by=?', (ticket_id, g.tenant['id'], g.user['id'])).fetchone():
-                abort(403, 'Independent inspection requires someone who performed none of this ticket’s production operations.')
-            result, notes = request.form.get('result'), request.form.get('notes', '').strip()
-            if result not in {'pass', 'fail'} or not notes or len(notes) > 4000:
-                abort(400, 'Choose pass or fail and record inspection evidence (up to 4000 characters).')
+            from .inspection_policy import authorize
+            notes=authorize(db(),g.tenant['id'],ticket_id,g.user['id'],now())
+            result=request.form.get('result')
+            if result not in {'pass','fail'}:abort(400,'Choose pass or fail.')
             from .job_plan import evidence
             evidence(db(),g.tenant['id'],ticket_id,'inspection',event,passing=result=='pass')
             db().execute('INSERT INTO inspections(tenant_id,ticket_id,inspector_id,result,notes,created_at) VALUES(?,?,?,?,?,?)',
