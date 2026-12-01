@@ -430,3 +430,7 @@ From packing or delivery, choose **Record physical departure**. Set the packed q
 6. Shipping: for unboxed goods, use Record physical departure. For shipping boxes, complete the manifest and get labels from the planner; ready manifests now use per-job Ready/Problem checks and one physical-departure confirmation. Destination, carrier and reference carry forward from the label packet. Notes are optional; required labels, Job Plan checks, ERP approvals and quantity guards still apply.
 
 Keep exception handling, correction history and detailed audit views available without putting them in the routine operator path. Required physical measurements, real shipping references and authorization checks are not skipped for speed.
+
+### Correct an unstarted batch quantity
+
+Planners/admins can open a traveler → **Edit quantity**, enter the corrected amount, choose a reason, confirm the production-request/ERP quantity, and save. This is limited to untouched whole-batch jobs: execution history, serial/lot travelers, staged shipments, repair receipts or confirmed business checkpoints block the shortcut. The traveler version changes and both traveler and source request receive a before/after audit entry. The original approved request and release evidence stay immutable; the request page identifies the current traveler quantity. Reprint paper travelers after saving. ERP records are not changed by ProductionRunner.
