@@ -184,6 +184,8 @@ def create_app(config=None):
     register_plan_templates(app, db, roles_required, now)
     from .quantity_edit import register as register_quantity_edit
     register_quantity_edit(app,db,roles_required,now,lock_ticket)
+    from .stock_orders import register as register_stock_orders
+    register_stock_orders(app,db,roles_required,now,lock_ticket)
     from .fulfillment import register_fulfillment
     register_fulfillment(app, db, roles_required, now, lock_ticket, event)
     from .shipment_targets import register as register_shipment_targets

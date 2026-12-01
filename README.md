@@ -434,3 +434,11 @@ Keep exception handling, correction history and detailed audit views available w
 ### Correct an unstarted batch quantity
 
 Planners/admins can open a traveler → **Edit quantity**, enter the corrected amount, choose a reason, confirm the production-request/ERP quantity, and save. This is limited to untouched whole-batch jobs: execution history, serial/lot travelers, staged shipments, repair receipts or confirmed business checkpoints block the shortcut. The traveler version changes and both traveler and source request receive a before/after audit entry. The original approved request and release evidence stay immutable; the request page identifies the current traveler quantity. Reprint paper travelers after saving. ERP records are not changed by ProductionRunner.
+
+### Ship from stock
+
+On New production request choose **Ship from stock**. Select a catalog PN/revision, quantity, source/ERP order reference, destination and optional required date/pick station. Confirm the quantity is available as approved stock. This creates a stock traveler and source request without production operations, production inspection records or manufactured-piece totals. The planner confirms availability externally; this first version does not reserve or deduct ERP inventory.
+
+Operators use **Stock picks** on the shop screen, verify identity/revision, count and approved undamaged condition, then **Confirm pick → Pack**. Unverified stock cannot be packed. Discrepancies require planner review; do not confirm held or unapproved goods. Pick verification records the actual actor and quantity. The existing packing, partial departure, box/label and manifest safeguards apply. This first version uses whole-batch stock picks; separately plan multiple stock runs when needed. Stock orders do not inherit manufacturing-release requirements; required shipping business checkpoints can be added before their stage starts.
+
+TV boards show the source reference beside the traveler ID, and destination separately as **To**. Unpicked stock is labeled Stock pick verification; choosing a pick station also puts it on that station’s TV. Source references are identifiers, not shipping addresses.

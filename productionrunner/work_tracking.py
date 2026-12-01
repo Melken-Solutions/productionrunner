@@ -135,6 +135,8 @@ def register_work_tracking(app,db,roles_required,now,event):
     @app.route('/work/<code>',methods=['GET','POST'])
     @roles_required('operator','admin')
     def station_work(code):
+        from .stock_orders import info as stock_info
+        if request.method=='GET' and stock_info(db(),g.tenant['id'],code):return redirect(url_for('stock_pick',ticket_id=code))
         if request.method=='POST' and 'operator' not in g.roles:abort(403,'An Operator role is required to record station work.')
         if request.method=='POST':
             with db():

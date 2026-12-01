@@ -9,7 +9,12 @@ from .outside_processing import step as outside_step, status as outside_status
 def board_data(conn,tenant_id,station_id=None):
     if station_id is not None:
         from .station_queue import travelers,board_rows
-        return board_rows(travelers(conn,tenant_id,station_id))
+        rows=board_rows(travelers(conn,tenant_id,station_id))
+        from .stock_orders import info as stock_info
+        for row in board_data(conn,tenant_id):
+            stock=stock_info(conn,tenant_id,row['ticket_id'])
+            if stock and stock.get('station_id')==station_id:rows.append(row)
+        return rows
     tickets=conn.execute("SELECT t.*,p.priority AS hot_priority FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY p.priority IS NULL,p.priority,p.hot_since,CASE WHEN p.priority IS NOT NULL THEN t.id END,t.created_at DESC,t.id",(tenant_id,)).fetchall()
     from .production_calendar import ordered
     tickets=ordered(conn,tenant_id,tickets)
@@ -32,6 +37,8 @@ def board_data(conn,tenant_id,station_id=None):
         plan=current_plan(conn,tenant_id,ticket['id'])
         delivery=progress(conn,tenant_id,ticket)
         if delivery['closed']:continue
+        from .stock_orders import info as stock_info
+        stock=stock_info(conn,tenant_id,ticket['id'])
         ops=operations[ticket['id']]
         is_released=dispatch.get(ticket['id'],1)
         targets=units[ticket['id']] or [dict(id=None,state=ticket['state'])]
@@ -63,6 +70,8 @@ def board_data(conn,tenant_id,station_id=None):
             elif current:
                 ready+=amount
                 stages[(current['station_name'] or 'Unassigned')+' · '+current['name']]+=amount
+            elif stock:
+                ready+=amount;stages['Stock pick verification']+=amount
             else:
                 inspection+=amount;stages['Independent inspection']+=amount
                 if ops and not plan: per_op[ops[-1]['id']]['inspection']+=amount
@@ -131,16 +140,24 @@ def register_tv(app,db,roles_required,now):
             summary=dict(jobs=len({r['ticket_id'] for r in rows}),hot=len({r['ticket_id'] for r in rows if r['hot'] is not None}),held=len({r['ticket_id'] for r in rows if r.get('held')}),due=0,shipping=0)
             from .tv_progress import quantities,load
             from .work_tracking import open_sessions
-            sessions=open_sessions(db(),g.tenant['id']);job_quantities={}
+            sessions=open_sessions(db(),g.tenant['id']);job_quantities={};references={}
             progress_data=load(db(),g.tenant['id'],{r['ticket_id'] for r in rows})
             for tid in {r['ticket_id'] for r in rows}:
                 t=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],tid)).fetchone()
-                req=db().execute('SELECT required_date FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone()
+                req=db().execute('SELECT required_date,source_reference,destination FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone()
+                references[tid]=dict(source_reference=req['source_reference'],destination=req['destination']) if req else dict(source_reference='',destination='')
+                if not references[tid]['source_reference']:
+                    from .erp import job_details
+                    erp_info=job_details(db(),g.tenant['id'],tid)
+                    if erp_info:
+                        values=erp_info.get('values',{})
+                        references[tid]['source_reference']=' · '.join(label+': '+values[key] for key,label in [('sales_order','SO'),('production_order','Production order'),('customer_po','PO'),('support_reference','Source')] if values.get(key))
                 if req and req['required_date'] and req['required_date']<=today:summary['due']+=1
                 delivery=progress(db(),g.tenant['id'],t)
                 job_quantities[tid]=quantities(db(),g.tenant['id'],t,delivery,progress_data[tid])
                 if delivery['available'] or delivery['waiting']:summary['shipping']+=1
             for row in rows:
+                row.update(references.get(row['ticket_id'],{}))
                 row['whole_shop']=station is None
                 row['progress']=job_quantities[row['ticket_id']]
                 relevant=[s for s in sessions if s['ticket_id']==row['ticket_id'] and (station is None or (s['station_id']==station['id'] and s['operation_id']==row.get('operation_id')))]

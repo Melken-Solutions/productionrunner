@@ -20,7 +20,7 @@ function card(row){
  if(settings.show_start&&row.planned_day)el.append(text('p',`Start ${row.planned_day}`));
  if(settings.show_operator&&(row.active_operators?.length||row.operator))el.append(text('p',row.active_operators?.length?`Recorded operator: ${row.active_operators.join(', ')}`:`Assigned: ${row.operator}`));
  if(settings.show_progress&&row.progress)el.append(text('p','Whole job: '+progressText(row.progress),'job-progress'));
- el.append(text('small',settings.show_progress&&row.progress?row.ticket_id:`${row.ticket_id} · ${row.accepted}/${row.quantity} accepted`));return el;
+ const ref=text('small',`${row.ticket_id}${row.source_reference?' · '+row.source_reference:''}`,'tv-reference');ref.title=ref.textContent;el.append(ref);if(row.destination)el.append(text('small','To: '+row.destination));return el;
 }
 function pages(rows,container){
  const measure=document.createElement('div');measure.className='measure';measure.style.width=container.clientWidth+'px';document.body.append(measure);
@@ -40,7 +40,7 @@ function render(forceSingle=false){if(!snapshot)return;
  const s=snapshot.summary;document.getElementById('summary').replaceChildren(...[['Jobs',s.jobs],['HOT',s.hot],['Due / overdue (UTC)',s.due],['Held',s.held],['Awaiting pack / ship',s.shipping]].map(([label,value])=>text('span',`${label}: ${value}`,label==='HOT'?'hot':'')));
  const original=snapshot.rows,hot=original.filter(r=>r.hot!==null),normal=original.filter(r=>r.hot===null);
  const pinned=document.getElementById('pinned-job'),urgent=settings.pin_hot?hot[0]:null;pinned.hidden=!urgent;
- pinned.replaceChildren();if(urgent){pinned.append(text('strong',`PINNED · HOT ${urgent.hot} · ${urgent.pn} · ${urgent.ticket_id}`));pinned.append(text('span',`${urgent.due?'Required '+urgent.due+' · ':''}${urgent.held?'HELD · ':''}${urgent.progress?.consistent?urgent.progress.shipped+' / '+urgent.quantity+' shipped':urgent.quantity+' ordered'}`));}
+ pinned.replaceChildren();if(urgent){pinned.append(text('strong',`PINNED · HOT ${urgent.hot} · ${urgent.pn} · ${urgent.ticket_id}${urgent.source_reference?' · '+urgent.source_reference:''}`));pinned.append(text('span',`${urgent.due?'Required '+urgent.due+' · ':''}${urgent.held?'HELD · ':''}${urgent.progress?.consistent?urgent.progress.shipped+' / '+urgent.quantity+' shipped':urgent.quantity+' ordered'}`));}
  const active=original.filter(r=>r.activity==='working'||r.activity==='paused'),waiting=original.filter(r=>r.activity!=='working'&&r.activity!=='paused');
  const activity=settings.layout==='activity',rows=activity?[...active,...waiting]:original;
  const split=!single&&(activity||(settings.layout==='priority'&&hot.length&&normal.length));
