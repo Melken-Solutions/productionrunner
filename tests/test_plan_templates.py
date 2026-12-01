@@ -142,3 +142,35 @@ def test_concurrent_publish_creates_one_revision(app):
         results=list(pool.map(lambda client:post(client,f'/requests/{rid}/plan-template',**data).status_code,[c,other]))
     assert sorted(results)==[302,409]
     assert len(rows(app,'SELECT * FROM part_plan_templates'))==1
+
+
+def test_template_library_search_use_latest_and_permissions(app):
+    c,plan,rid,part=approved(app)
+    assert b'No saved job templates yet' in c.get('/job-templates').data
+    assert publish(app,c,rid).status_code==302
+    assert publish(app,c,rid,1).status_code==302
+    page=c.get('/job-templates')
+    assert page.status_code==200 and b'1 of 1 saved templates' in page.data
+    assert b'Template revision 2' in page.data and b'Use template' in page.data
+    assert ('/requests/new?part_id='+part).encode() in page.data
+    assert b'No matching templates' in c.get('/job-templates?q=does-not-exist').data
+    pn=rows(app,'SELECT pn FROM part_revisions WHERE id=?',(part,))[0][0]
+    assert b'Use template' in c.get('/job-templates',query_string={'q':pn.lower()}).data
+    assert b'Choose a saved job template' in c.get('/requests/new?part_id='+part).data
+    sign_in(c,'operator');assert c.get('/job-templates').status_code==403
+    sign_in(c,'admin');assert c.get('/job-templates').status_code==200
+    runner=app.test_cli_runner()
+    assert runner.invoke(args=['add-tenant','beta','--name','Beta']).exit_code==0
+    assert runner.invoke(args=['set-membership','admin','--tenant','beta','--roles','admin']).exit_code==0
+    sign_in(c,'admin',tenant='beta')
+    assert b'No saved job templates yet' in c.get('/job-templates').data
+
+
+def test_template_library_blocks_stale_and_hides_withdrawn(app):
+    c,plan,rid,part=approved(app);assert publish(app,c,rid).status_code==302
+    with sqlite3.connect(app.config['DATABASE']) as db:
+        db.execute('UPDATE stations SET active=0 WHERE id=?',(plan['steps'][0]['station_id'],))
+    page=c.get('/job-templates')
+    assert page.status_code==200 and b'Needs update' in page.data and b'Use template' not in page.data
+    assert post(c,f'/parts/{part}/plan-template/withdraw',version='1',reason='Process needs review').status_code==302
+    assert b'No saved job templates yet' in c.get('/job-templates').data

@@ -58,6 +58,25 @@ def register(app, db, roles_required, now):
         if not row:abort(404)
         return row
 
+    @app.get('/job-templates')
+    @roles_required('planner','admin')
+    def job_template_library():
+        from werkzeug.exceptions import HTTPException
+        search=request.args.get('q','').strip()
+        rows=db().execute("SELECT t.*,p.pn,p.revision AS part_revision,p.description FROM part_plan_templates t JOIN part_revisions p ON p.tenant_id=t.tenant_id AND p.id=t.part_id WHERE t.tenant_id=? AND t.status='approved' AND NOT EXISTS(SELECT 1 FROM part_plan_templates newer WHERE newer.tenant_id=t.tenant_id AND newer.part_id=t.part_id AND newer.revision>t.revision) AND NOT EXISTS(SELECT 1 FROM part_catalog_controls c WHERE c.part_id=p.id AND c.archived=1) ORDER BY p.pn,p.revision",(g.tenant['id'],)).fetchall()
+        templates=[]
+        for row in rows:
+            item=dict(row,content=json.loads(row['data']))
+            steps=item['content']['plan']['steps']
+            item['route']=' → '.join(step['name'] for step in steps)
+            if search and search.casefold() not in ' '.join(str(item[k] or '') for k in ('pn','part_revision','description','route')).casefold():continue
+            try:item['problem']=availability(db(),g.tenant['id'],item)
+            except HTTPException as error:
+                if error.code not in (400,409):raise
+                item['problem']=error.description
+            templates.append(item)
+        return render_template('job_template_library.html',templates=templates,search=search,total=len(rows))
+
     @app.get('/parts/<part_id>/plan-template')
     @roles_required('planner','admin')
     def part_plan_template_data(part_id):

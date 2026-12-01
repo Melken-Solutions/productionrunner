@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="heading"><div><p class="eyebrow">PLANNING / REPEAT JOBS</p><h1>Job templates</h1><p>Choose a saved part plan. Enter this order’s quantity, dates and ERP references, then review and release.</p></div><a class="button secondary" href="{{ url_for('intake_new') }}">Plan a new part</a></div>
+<form method="get" class="card"><label for="template-search">Find a template</label><div class="row"><input type="search" id="template-search" name="q" value="{{ search }}" placeholder="Part number, revision, description or operation"><button>Search</button><a href="{{ url_for('job_template_library') }}">Clear</a></div></form>
+<p>{{ templates|length }} of {{ total }} saved templates · Latest approved plan for each part revision.</p>
+{% for t in templates %}<section class="card"><div class="heading"><div><h2>{{ t.pn }} · Rev {{ t.part_revision }}</h2><p>{{ t.description }}</p></div><div>{% if not t.problem %}<a class="button" href="{{ url_for('intake_new',part_id=t.part_id) }}">Use template</a>{% else %}<strong>Needs update</strong>{% endif %}</div></div>
+<p><strong>Route:</strong> {{ t.route }} → Inspection → Packing → Shipping</p><p class="muted">Template revision {{ t.revision }} · Saved {{ t.created_at[:10] }} · DXF {{ 'required' if t.content.plan.dxf_required else 'not required' }}</p>
+{% if t.problem %}<p>{{ t.problem }}</p>{% endif %}<a href="{{ url_for('part_plan_templates',part_id=t.part_id) }}">View plan and history</a> · <a href="{{ url_for('part_detail',part_id=t.part_id) }}">Part and drawings</a></section>
+{% else %}<section class="card">{% if search %}<h2>No matching templates</h2><p>Try another part number or clear the search.</p>{% else %}<h2>No saved job templates yet</h2><p>On an approved production request, choose <strong>Save Job Plan as a template</strong>. It will appear here for future orders. Previous jobs are not automatically approved as reusable templates.</p><a href="{{ url_for('intake_queue') }}">Open production requests</a>{% endif %}</section>{% endfor %}
+<p>Each new request receives its own plan copy. Order quantities, dates, ERP references and previous production results are not copied. Withdrawn templates and archived parts are excluded.</p>
+{% endblock %}

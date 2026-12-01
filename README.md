@@ -446,3 +446,7 @@ TV boards show the source reference beside the traveler ID, and destination sepa
 ### Production and shipping quantities
 
 Admin → Pieces produced & shipped compares final accepted production and physical departures by PN/revision for the same UTC date range and part filter. Shipped totals split production orders from inventory orders; inventory picks are never counted as newly produced parts. Shipping uses active departure ledger quantities once per departure (including partial batches, lots, and manifests), excludes reversed records and packing/vendor transfers, and includes destination, shipment reference, actor, and departure ID in detail/CSV. Historical totals reflect subsequent reversals; this is not an as-of inventory balance or returns report. Choose the shipped measure to export shipment evidence.
+
+### Planner job template library
+
+`/job-templates` gives organization planners/admins a searchable list of the latest approved plan per active catalog part revision. Use template opens New Request with that PN/revision selected so the existing approved-template loader supplies the plan. Inactive/stale template dependencies disable reuse; withdrawn templates and archived parts are excluded. Quantity, dates and ERP references belong to the new request. Navigation, Requests and New Request link to the library; approval and release checks remain in effect.
