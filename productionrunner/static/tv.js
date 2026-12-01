@@ -12,16 +12,17 @@ function progressText(p){
 function card(row){
  const el=text('article','',row.held?'tv-row held':'tv-row');el.dataset.ticket=row.ticket_id;
  el.append(text('h3',`${row.hot!==null?'▲ HOT '+row.hot+' · ':''}${row.pn} · Rev ${row.revision}`,row.hot!==null?'hot':''));
- if(settings.layout==='activity'||row.activity==='working'||row.activity==='paused')el.append(text('p',row.activity==='working'?'● Working now':row.activity==='paused'?'Ⅱ Paused':'Up next / waiting','activity '+(row.activity||'waiting')));
- el.append(text('p',row.operation||'Production'));
+ const ref=text('small',`${row.ticket_id}${row.source_reference?' · '+row.source_reference:''}${row.destination&&row.destination!==row.source_reference?' · To: '+row.destination:''}`,'tv-reference');ref.title=ref.textContent;el.append(ref);
+ const details=text('div','','tv-details'),work=text('div','','tv-work'),quantity=text('div','','tv-quantity'),schedule=text('div','','tv-schedule');
+ work.append(text('p',row.operation||'Production'));
+ if(settings.layout==='activity'||row.activity==='working'||row.activity==='paused')work.append(text('p',row.activity==='working'?'● Working now':row.activity==='paused'?'Ⅱ Paused':'Up next / waiting','activity '+(row.activity||'waiting')));
+ if(settings.show_operator&&(row.active_operators?.length||row.operator))work.append(text('small',row.active_operators?.length?`Operator: ${row.active_operators.join(', ')}`:`Assigned: ${row.operator}`));
  const counts={Ready:Math.max(0,(row.ready||0)-(row.running||0)-(row.paused||0)),Running:row.running,Paused:row.paused,Setup:row.setup,Inspection:row.inspection,Held:row.held,Upcoming:Math.max(0,(row.upcoming||0)-(row.setup||0)-(row.blocked||0)),Blocked:row.blocked,'Not released':row.planning};
- if(!row.whole_shop||!settings.show_progress||!row.progress||row.planning)el.append(text('p',Object.entries(counts).filter(([,v])=>v>0).map(([k,v])=>`${k}: ${v}`).join(' · ')||`${row.accepted} accepted`,'counts'));
- const dates=[];if(settings.show_start&&row.planned_day)dates.push(`Start ${row.planned_day}`);
- if(row.shipment&&!row.shipment.met)dates.push(`Ship ${row.shipment.remaining} more by ${row.shipment.ship_date}`);else if(row.due)dates.push(`Due ${row.due}`);
- if(dates.length)el.append(text('p',dates.join(' · '),'schedule'));
- if(settings.show_operator&&(row.active_operators?.length||row.operator))el.append(text('p',row.active_operators?.length?`Recorded operator: ${row.active_operators.join(', ')}`:`Assigned: ${row.operator}`));
- if(settings.show_progress&&row.progress)el.append(text('p','Whole job: '+progressText(row.progress),'job-progress'));
- const ref=text('small',`${row.ticket_id}${row.source_reference?' · '+row.source_reference:''}`,'tv-reference');ref.title=ref.textContent;el.append(ref);if(row.destination&&row.destination!==row.source_reference){ref.textContent+=' · To: '+row.destination;ref.title=ref.textContent;}return el;
+ if(!row.whole_shop||!settings.show_progress||!row.progress||row.planning)quantity.append(text('p',Object.entries(counts).filter(([,v])=>v>0).map(([k,v])=>`${k}: ${v}`).join(' · ')||`${row.accepted} accepted`,'counts'));
+ if(settings.show_progress&&row.progress)quantity.append(text('p',progressText(row.progress),'job-progress'));
+ if(settings.show_start&&row.planned_day)schedule.append(text('p',`Start ${row.planned_day}`));
+ if(row.shipment&&!row.shipment.met)schedule.append(text('p',`Ship ${row.shipment.remaining} more by ${row.shipment.ship_date}`));else if(row.due)schedule.append(text('p',`Due ${row.due}`));
+ details.append(work);if(quantity.childElementCount)details.append(quantity);if(schedule.childElementCount)details.append(schedule);el.append(details);return el;
 }
 function pages(rows,container){
  const measure=document.createElement('div');measure.className='measure';measure.style.width=container.clientWidth+'px';document.body.append(measure);

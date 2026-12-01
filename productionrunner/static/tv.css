@@ -7,3 +7,13 @@
 /* Keep station details readable without spending a separate line on every date. */
 .tv-row{padding:8px 12px}.tv-row p{margin:4px 0}.tv-row p.job-progress{padding-top:4px}
 @media (max-height:800px) and (min-width:701px){body{padding:10px 16px;gap:6px}header{gap:12px}h1{font-size:26px}.tv-brand{font-size:16px}.brand-logo{max-height:30px}.summary span{padding:3px 10px}#pinned-job{padding:5px 10px;font-size:18px}}
+
+/* Match off-screen pagination measurements to the visible column width. */
+.cards,.measure{container-type:inline-size}
+.tv-details{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;margin-top:5px}
+.tv-details>div{min-width:0}.tv-details p{margin:0;display:block;overflow:visible}
+.tv-details .job-progress{border:0;padding:0;font-size:1em}
+.tv-details .tv-schedule{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.8em;color:#c3d5df}
+.tv-quantity{border-left:1px solid #49606b;padding-left:14px}
+@container (min-width:760px){.tv-details{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)}.tv-details .tv-schedule{grid-column:auto;display:block;border-left:1px solid #49606b;padding-left:14px}}
+@container (max-width:440px){.tv-details{grid-template-columns:minmax(0,1fr)}.tv-quantity{border-left:0;padding-left:0}}
