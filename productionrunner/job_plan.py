@@ -41,6 +41,9 @@ def evidence(conn,tenant,tid,key,event,unit=None,passing=True):
     if key=='shipping' and request.form.get('touch_departure')=='yes':
         from .fulfillment import departure_evidence
         value=departure_evidence(conn,tenant,tid)
+    if key=='shipping' and request.form.get('touch_manifest')=='yes':
+        from .shipping import manifest_evidence
+        value=manifest_evidence(conn,tenant,tid)
     choice=request.form.get('verification_result')
     if choice is not None:
         choices={'checks_passed':'All listed checks passed; operator confirmed no measured values required','measurements':'Checks passed; measured results','recorded':'Checks passed; identified check sheet','other':'Other verification'}

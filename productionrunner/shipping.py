@@ -10,6 +10,19 @@ from .fulfillment import progress
 from . import object_storage
 
 
+
+def manifest_checklist(conn,tenant,tid):
+    from .fulfillment import departure_checks
+    plan,checks=departure_checks(conn,tenant,tid)
+    return dict(ticket_id=tid,plan_id=plan['id'] if plan else 0,checks=checks)
+
+
+def manifest_evidence(conn,tenant,tid):
+    item=manifest_checklist(conn,tenant,tid)
+    if request.form.get('manifest_plan_'+tid)!=str(item['plan_id']):abort(409,'A job shipping plan changed. Reload the manifest.')
+    if any(request.form.get(f'manifest_check_{tid}_{i}')!='pass' for i in range(len(item['checks']))):abort(400,'Resolve every shipping check before dispatch.')
+    return json.dumps(dict(checks=[dict(check=x,result='pass') for x in item['checks']]))
+
 def register_shipping(app, db, roles_required, now, event):
     def log(action, detail, load=None):
         db().execute('INSERT INTO shipping_events(tenant_id,load_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',
@@ -176,7 +189,7 @@ def register_shipping(app, db, roles_required, now, event):
         history=db().execute('SELECT e.*,u.username FROM shipping_events e JOIN users u ON u.id=e.actor_id WHERE e.tenant_id=? AND e.load_id=? ORDER BY e.id DESC',(g.tenant['id'],lid)).fetchall()
         can_upload=bool(set(g.roles)&({'planner','admin'} if load['label_owner']=='planner' else {'operator','admin'} if load['label_owner']=='packing' else {'planner','operator','admin'}))
         measurements=next((json.loads(h['detail']) for h in history if h['action']=='labels_requested'),{})
-        return render_template('shipping_detail.html',load=load,boxes=boxes(lid),available=available,label=current_label(load),history=history,can_upload=can_upload,measurements=measurements)
+        return render_template('shipping_detail.html',load=load,boxes=boxes(lid),available=available,label=current_label(load),history=history,can_upload=can_upload,measurements=measurements,dispatch_checks=[manifest_checklist(db(),g.tenant['id'],tid) for tid in dict.fromkeys(b['ticket_id'] for b in boxes(lid))])
 
     @app.post('/shipping/<int:lid>/action')
     @roles_required('planner','admin','operator')
@@ -259,7 +272,10 @@ def register_shipping(app, db, roles_required, now, event):
     @roles_required('planner','admin','operator')
     def depart_shipping(lid):
         if request.form.get('confirm')!='yes':abort(400,'Confirm physical handoff or pickup.')
-        notes=text('notes',1000)
+        touch_manifest=request.form.get('touch_manifest')=='yes'
+        notes=request.form.get('notes','').strip() if touch_manifest else text('notes',1000)
+        if len(notes)>1000:abort(400,'Keep notes within 1000 characters.')
+        notes=notes or 'Manifest checks passed; physical handoff confirmed.'
         with db():
             load=locked_load(lid)
             if load['state']!='ready' or not current_label(load):abort(409,'Current shipping labels are required.')
@@ -276,6 +292,7 @@ def register_shipping(app, db, roles_required, now, event):
                 quantity=sum(b['quantity'] for b in group)
                 if quantity>state['waiting']:abort(409,'Packing quantities changed. Review shipment.')
 
+                if touch_manifest:event(tid,'manifest_checks_recorded',manifest_evidence(db(),g.tenant['id'],tid))
                 evidence(db(),g.tenant['id'],tid,'shipping',event)
                 units=[]
                 for box in group:

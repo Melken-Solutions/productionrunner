@@ -246,3 +246,25 @@ def test_empty_destinations_and_inline_admin_setup(app):
     assert b'selected>Warehouse' in page.data
     sign_in(c,'planner')
     assert b'Warehouse' in c.get(f'/tickets/{tid}/shipping').data
+
+
+def test_touch_manifest_dispatch_needs_checks_and_preserves_label_reference(app):
+    from productionrunner.shipping import manifest_checklist
+    from productionrunner.database import connect
+    c,tid=setup(app);bid=box(app,c,tid)
+    assert post(c,'/shipping',box_id=str(bid)).status_code==302
+    assert action(app,c,1,'request').status_code==302
+    sign_in(c,'planner');assert upload(app,c,1).status_code==302
+    sign_in(c,'operator')
+    with connect(app.config['DATABASE']) as conn:item=manifest_checklist(conn,1,tid)
+    v=rows(app,'SELECT version FROM shipping_loads WHERE id=1')[0][0]
+    data=dict(version=str(v),confirm='yes',touch_manifest='yes',**{'manifest_plan_'+tid:str(item['plan_id'])},**{f'manifest_check_{tid}_{i}':'pass' for i in range(len(item['checks']))})
+    assert post(c,'/shipping/1/depart',**(data|{f'manifest_check_{tid}_0':'fail'})).status_code==400
+    assert not rows(app,"SELECT * FROM fulfillment_records WHERE kind='depart'")
+    assert post(c,'/shipping/1/depart',**(data|{'manifest_plan_'+tid:'999'})).status_code==409
+    assert post(c,'/shipping/1/depart',**data).status_code==302
+    r=rows(app,"SELECT * FROM fulfillment_records WHERE kind='depart'")[0]
+    assert r['reference']=='PRO-123' and r['destination']=='Main warehouse — 123 Test Road'
+    assert r['actor_id'] and r['quantity']==1
+    assert len(rows(app,"SELECT * FROM events WHERE action='manifest_checks_recorded'"))==1
+    assert post(c,'/shipping/1/depart',**data).status_code==409

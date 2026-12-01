@@ -419,3 +419,14 @@ Open **Pack job** from an accepted operator traveler, or **Pack available pieces
 ### Tablet physical departure
 
 From packing or delivery, choose **Record physical departure**. Set the packed quantity with − / + / All, or select exact packed travelers. Choose Carrier shipment, Internal transfer or Customer pickup. Use an active organization destination (the shipping plan’s destination is preselected), or confirm the request destination/enter another recipient. Scan or enter the actual shipment/transfer/pickup reference; the app does not invent one or substitute a production order number. Tap Ready for each verified check and confirm that the goods have physically left. Notes are optional; actor, quantity, destination/address, reference and checks are retained. Problems, missing ERP approvals and over/duplicate departures remain blocked. Jobs with shipping boxes use the shipping manifest, preserving labels and shipment safeguards.
+
+### Fast path: planner to shipping
+
+1. Planner: reuse an approved part plan or Run this job again; enter quantity, dates and this order’s ERP references. Review exceptions, then Save & continue to release.
+2. Release: one combined review and Approve & release to floor; save a reusable template if needed.
+3. Operator: Today → traveler → Start → Finish. The traveler quantity is shown directly; one physical-completion confirmation replaces the one-option quantity dropdown. Split a partial lot before finishing it.
+4. Inspector: tap checks, confirm quantity, Accept or Hold. Accepted travelers offer Pack job.
+5. Packer: choose quantity/travelers, verify checks, Confirm packed. Notes are optional.
+6. Shipping: for unboxed goods, use Record physical departure. For shipping boxes, complete the manifest and get labels from the planner; ready manifests now use per-job Ready/Problem checks and one physical-departure confirmation. Destination, carrier and reference carry forward from the label packet. Notes are optional; required labels, Job Plan checks, ERP approvals and quantity guards still apply.
+
+Keep exception handling, correction history and detailed audit views available without putting them in the routine operator path. Required physical measurements, real shipping references and authorization checks are not skipped for speed.
