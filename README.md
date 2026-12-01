@@ -123,7 +123,7 @@ This is a local evaluation slice. Before shop-floor rollout, reconcile the speci
 
 Planners and admins can use **Mark HOT** in the work queue or ticket detail, choose a priority from 1–99 (1 highest, default 10), update that priority, or **Clear HOT**. Other roles see the flag without editing controls. HOT belongs to the whole job and appears on its individual serial-unit pages.
 
-The queue lists HOT jobs first, ordered by priority number, then the oldest HOT designation, then stable ticket ID. Equal numbers are allowed. Changing the number preserves the HOT timestamp; clearing and reapplying HOT starts a new timestamp. Normal jobs retain newest-first ordering. Changes record actor, timestamp and old/new priority in ticket audit history. Stale changes require a reload.
+The work queue defaults to newest jobs first and supports search (traveler, PN, revision, source reference, destination), production-status / priority / route-station filters, and oldest, HOT/schedule, start-date, required-date and PN sorting. GET parameters preserve selections in links; Reset restores the default. These are read-only presentation controls. Station queues and TV boards retain their production priority ordering. HOT changes still record actor, timestamp and old/new priority; stale changes require a reload.
 
 HOT affects queue order only: it never releases held material, skips routing or permits self-inspection. Status remains visible, including for held/accepted jobs; HOT is not automatically cleared on acceptance. After backing up an existing database, run `init-db` before restarting to add the priority table without changing existing jobs.
 

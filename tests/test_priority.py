@@ -21,15 +21,15 @@ def test_hot_order_rank_tie_age_and_clear(app):
     client, ids = setup_queue(app)
     assert priority(client, ids[1]).status_code == 302
     assert priority(client, ids[2]).status_code == 302
-    page = client.get('/').data
+    page = client.get('/?sort=priority').data
     assert page.index(b'HOT-A') < page.index(b'HOT-B') < page.index(b'NORMAL')
     since = rows(app, 'SELECT hot_since FROM ticket_priorities WHERE ticket_id=?', (ids[2],))[0][0]
     assert priority(client, ids[2], '1', '2').status_code == 302
-    page = client.get('/').data
+    page = client.get('/?sort=priority').data
     assert page.index(b'HOT-B') < page.index(b'HOT-A') < page.index(b'NORMAL')
     assert rows(app, 'SELECT hot_since FROM ticket_priorities WHERE ticket_id=?', (ids[2],))[0][0] == since
     assert priority(client, ids[2], version='3', action='normal').status_code == 302
-    assert client.get('/').data.index(b'HOT-A') < client.get('/').data.index(b'HOT-B')
+    assert client.get('/?sort=priority').data.index(b'HOT-A') < client.get('/?sort=priority').data.index(b'HOT-B')
     events = rows(app, "SELECT detail FROM events WHERE action='priority_changed'")
     assert [r[0] for r in events] == ['Normal → HOT 10', 'Normal → HOT 10', 'HOT 10 → HOT 1', 'HOT 1 → Normal']
 
