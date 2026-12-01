@@ -53,3 +53,53 @@ def test_rework_acceptance_counts_recovered_batch_once(app):
         data=records(db,1,'accepted','2000','9999')
         assert len(data)==1 and data[0]['operation']=='Accepted after rework'
         assert data[0]['quantity']==rows(app,'SELECT quantity FROM tickets')[0][0]
+
+
+def test_inventory_partial_shipments_and_reversal_report(app):
+    from test_stock_orders import create
+    from test_fulfillment import move
+    c=app.test_client();response,_=create(app,c)
+    tid=rows(app,'SELECT id FROM tickets')[0][0]
+    sign_in(c,'operator')
+    assert post(c,response.location,version='1',identity='yes',quantity='yes',condition='yes').status_code==302
+    assert move(app,c,tid,'pack',quantity='5').status_code==302
+    with connect(app.config['DATABASE']) as db:
+        assert records(db,1,'shipped','2000','9999')==[]
+    assert move(app,c,tid,'depart',quantity='2').status_code==302
+    assert move(app,c,tid,'depart',quantity='1').status_code==302
+    with connect(app.config['DATABASE']) as db:
+        data=records(db,1,'shipped','2000','9999')
+        assert sum(r['quantity'] for r in data)==3
+        assert {r['shipment_source'] for r in data}=={'inventory'}
+        assert not records(db,1,'accepted','2000','9999')
+        assert not records(db,2,'shipped','2000','9999')
+        reversed_id=data[-1]['departure_id']
+        actor=db.execute("SELECT id FROM users WHERE username='operator'").fetchone()[0]
+        db.execute("INSERT INTO fulfillment_reversals(tenant_id,ticket_id,record_id,kind,actor_id,reason,created_at) VALUES(1,?,?,'depart',?,'Correct departure','2099-01-01')",(tid,reversed_id,actor))
+    with connect(app.config['DATABASE']) as db:
+        assert sum(r['quantity'] for r in records(db,1,'shipped','2000','9999'))==2
+    sign_in(c,'admin')
+    page=c.get('/admin/reports/quantity?metric=shipped')
+    assert page.status_code==200 and b'Shipped pieces: 2' in page.data
+    assert b'0 from production' in page.data and b'2 from inventory' in page.data
+    csv=c.get('/admin/reports/quantity?metric=shipped&format=csv').data
+    assert b'Shipment reference,Departure ID' in csv and b'Shipped from inventory' in csv
+    assert b'Shipped pieces: 0' in c.get('/admin/reports/quantity?metric=shipped&pn=UNKNOWN').data
+
+
+def test_production_lot_shipment_counts_departure_once(app):
+    from test_fulfillment import move
+    c,tid,units,ops=setup(app,total=100,size=50)
+    accept(app,c,units[0]['id'],ops);accept(app,c,units[1]['id'],ops)
+    sign_in(c,'operator')
+    ids=[u['id'] for u in units]
+    assert move(app,c,tid,'pack',unit_id=ids).status_code==302
+    assert move(app,c,tid,'depart',unit_id=ids).status_code==302
+    with connect(app.config['DATABASE']) as db:
+        data=records(db,1,'shipped','2000','9999')
+        assert len(data)==1 and data[0]['quantity']==100
+        assert data[0]['shipment_source']=='production'
+        assert sum(r['quantity'] for r in records(db,1,'accepted','2000','9999'))==100
+        day=data[0]['recorded_at'][:10]
+        assert records(db,1,'shipped','2000',day)==[]
+        assert len(records(db,1,'shipped',day,'9999'))==1
