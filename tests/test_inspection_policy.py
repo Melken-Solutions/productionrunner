@@ -117,8 +117,33 @@ def test_legacy_waiting_job_policy_and_explicit_override(app,monkeypatch):
     with c.session_transaction() as session:uid=session['user_id']
     with connect(app.config['DATABASE']) as conn:
         a=assessment(conn,1,tid,uid)
-        assert a['allowed'] and a['legacy_default_policy'] and a['measurements_required']
+        assert a['allowed'] and a['legacy_default_policy'] and not a['measurements_required']
         cfg['independent_required']=True
         assert not assessment(conn,1,tid,uid)['allowed']
         cfg.pop('independent_required');cfg['operation_template_version']=1
         assert not assessment(conn,1,tid,uid)['allowed']
+
+
+def test_tap_checks_and_predefined_hold_reason(app):
+    c,tid=waiting(app);enable(app,c);data=fields(app,c,tid)
+    values=data.pop('check_result');data.pop('check_na_reason')
+    data.update({f'check_result_{i}':'pass' for i in range(len(values))})
+    data['check_result_2']='fail';data['result']='fail'
+    assert post(c,f'/tickets/{tid}/inspect',**data).status_code==400
+    assert post(c,f'/tickets/{tid}/inspect',**data,failure_reason='Surface damage or finish').status_code==302
+    evidence=json.loads(rows(app,'SELECT notes FROM inspections')[0][0])
+    assert evidence['failure_reason']=='Surface damage or finish' and evidence['details']==''
+    assert evidence['checks'][2]['result']=='fail'
+
+
+def test_explicit_measurements_use_valid_numeric_values(app):
+    c,tid=waiting(app);enable(app,c);sign_in(c,'planner')
+    assert post(c,f'/tickets/{tid}/inspection-requirements',version=tv(app,tid),measurements_required='yes').status_code==302
+    sign_in(c,'operator');data=fields(app,c,tid)
+    assert post(c,f'/tickets/{tid}/inspect',**data).status_code==400
+    for value in ['NaN','Infinity','garbage']:
+        assert post(c,f'/tickets/{tid}/inspect',**data,measurement_value=value,measurement_unit='mm',measurement_check='3').status_code==400
+    assert post(c,f'/tickets/{tid}/inspect',**data,measurement_value='12.45',measurement_unit='mm',measurement_check='3').status_code==302
+    evidence=json.loads(rows(app,'SELECT notes FROM inspections')[0][0])
+    assert evidence['measurements']==[dict(check='Verify inspection',value='12.45',unit='mm')]
+    assert evidence['details']==''

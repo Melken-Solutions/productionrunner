@@ -1,8 +1,12 @@
 """Organization inspection policy, explicit self-inspection, and touch checklists."""
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from flask import abort,g,request,render_template,redirect,url_for
 
+
+FAILURE_REASONS=('Dimension out of tolerance','Wrong part or revision','Burrs or sharp edges','Surface damage or finish','Marking problem','Quantity discrepancy','Other quality issue')
+MEASUREMENT_UNITS=('mm','in','degrees','pcs')
 
 def policy(conn,tenant):
     row=conn.execute("SELECT id,detail FROM auth_events WHERE tenant_id=? AND action='inspection_policy_saved' ORDER BY id DESC LIMIT 1",(tenant,)).fetchone()
@@ -30,7 +34,7 @@ def assessment(conn,tenant,tid,user,unit=None):
     requirement=conn.execute("SELECT id,detail FROM events WHERE tenant_id=? AND ticket_id=? AND action='inspection_requirement_saved' ORDER BY id DESC LIMIT 1",(tenant,tid)).fetchone()
     override=json.loads(requirement['detail']) if requirement else {}
     strict=bool(cfg.get('independent_required') or override.get('independent_required') or re.search(r'\bindependent\b|different inspector',policy_criteria(cfg),re.I))
-    measured=bool(cfg.get('measurements_required') or override.get('measurements_required') or re.search(r'dimension|tolerance|measur|\bmm\b',cfg.get('criteria',''),re.I))
+    measured=bool(cfg.get('measurements_required') or override.get('measurements_required') or re.search(r'(?:record|document|capture)\s+(?:the\s+|actual\s+)?(?:measured|measurements|dimensions|numeric)',cfg.get('criteria',''),re.I))
     original=conn.execute('SELECT 1 FROM unit_completions WHERE tenant_id=? AND unit_id=? AND actor_id=?',(tenant,unit,user)).fetchone() if unit else conn.execute('SELECT 1 FROM operations WHERE tenant_id=? AND ticket_id=? AND completed_by=?',(tenant,tid,user)).fetchone()
     repair=conn.execute('SELECT 1 FROM rework_cases WHERE tenant_id=? AND ticket_id=? AND unit_id IS ? AND completed_by=?',(tenant,tid,unit,user)).fetchone()
     own=bool(original or repair or contributed(conn,tenant,tid,unit,user) or any(person['id']==user for person in contributors(conn,tenant,tid,unit)))
@@ -52,7 +56,8 @@ def checks(conn,tenant,tid):
 def touch_evidence(conn,tenant,tid):
     items=checks(conn,tenant,tid);result=request.form.get('result')
     values=request.form.getlist('check_result')
-    reasons=request.form.getlist('check_na_reason')
+    if not values:values=[request.form.get(f'check_result_{i}','') for i in range(len(items))]
+    reasons=request.form.getlist('check_na_reason') or ['']*len(items)
     if len(values)!=len(items) or len(reasons)!=len(items):abort(400,'Complete each inspection check.')
     allowed_na={'No applicable feature','Not required by this drawing','Not required by this order'}
     for i,value in enumerate(values):
@@ -63,7 +68,19 @@ def touch_evidence(conn,tenant,tid):
     notes=request.form.get('notes','').strip()
     if len(notes)>3000:abort(400,'Keep inspection details within 3000 characters.')
     details=[dict(check=item,result=value,reason=reasons[i] if value=='na' else '') for i,(item,value) in enumerate(zip(items,values))]
-    return json.dumps(dict(checks=details,details=notes))
+    failure=request.form.get('failure_reason','')
+    if result=='fail' and failure not in FAILURE_REASONS:abort(400,'Choose a reason for the hold.')
+    values=request.form.getlist('measurement_value');units=request.form.getlist('measurement_unit');refs=request.form.getlist('measurement_check')
+    if len(values)!=len(units) or len(values)!=len(refs) or len(values)>30:abort(400,'Review the measurement entries.')
+    measurements=[]
+    for value,unit,ref in zip(values,units,refs):
+        try:
+            number=Decimal(value)
+            valid=number.is_finite() and len(value)<=40 and unit in MEASUREMENT_UNITS and ref.isdigit() and int(ref)<len(items)
+        except InvalidOperation:valid=False
+        if not valid:abort(400,'Enter a valid measurement, unit and check.')
+        measurements.append(dict(check=items[int(ref)],value=value,unit=unit))
+    return json.dumps(dict(checks=details,details=notes,failure_reason=failure if result=='fail' else '',measurements=measurements))
 
 
 def contributors(conn,tenant,tid,unit=None):
@@ -96,7 +113,7 @@ def authorize(conn,tenant,tid,user,stamp,unit=None):
         from .lots import quantity
         t=conn.execute('SELECT quantity FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
         if request.form.get('inspected_quantity')!=str(quantity(conn,tenant,unit) if unit else t['quantity']):abort(400,'Confirm the entire traveler quantity. Split partial runs before inspection.')
-        if state['measurements_required'] and not request.form.get('notes','').strip():abort(400,'Record measured results or identify the completed inspection check sheet.')
+        if state['measurements_required'] and request.form.get('result')=='pass' and not (json.loads(evidence)['measurements'] or request.form.get('notes','').strip()):abort(400,'This plan requires recorded measurements. Enter the measured values before accepting.')
     else:evidence=request.form.get('notes','').strip()
     if not 1<=len(evidence)<=4000:abort(400,'Record inspection evidence, up to 4000 characters.')
     record=dict(**state,unit_id=unit,inspector_id=user,production_contributors=contributors(conn,tenant,tid,unit),result=request.form.get('result'),evidence=evidence,inspection_type='self-inspected' if state['self_inspection'] else 'independent')
@@ -150,4 +167,4 @@ def register(app,db,roles_required,now,lock_ticket):
         if not unit and db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone():return redirect(url_for('ticket_detail',ticket_id=tid))
         from .lots import quantity
         state=assessment(db(),g.tenant['id'],tid,g.user['id'],unit['id'] if unit else None)
-        return render_template('inspection_work.html',ticket=ticket,unit=unit,target=unit or ticket,quantity=quantity(db(),g.tenant['id'],unit['id']) if unit else ticket['quantity'],assessment=state,checks=checks(db(),g.tenant['id'],tid))
+        return render_template('inspection_work.html',ticket=ticket,unit=unit,target=unit or ticket,quantity=quantity(db(),g.tenant['id'],unit['id']) if unit else ticket['quantity'],assessment=state,checks=checks(db(),g.tenant['id'],tid),failure_reasons=FAILURE_REASONS,measurement_units=MEASUREMENT_UNITS)
