@@ -3,3 +3,7 @@
 #pinned-job{flex:none;display:flex;flex-wrap:wrap;gap:4px 22px;background:#493a30;border-left:6px solid #ffb86a;border-radius:6px;padding:8px 14px;font-size:20px;overflow-wrap:anywhere}#pinned-job[hidden]{display:none}#pinned-job strong{color:#ffce8e}#pinned-job span{color:#f8e5d0}.tv-row p.job-progress{display:block;overflow:visible;color:#e2eaf0;border-top:1px solid #49606b;padding-top:7px;font-size:.85em}.activity{font-weight:700;color:#b8cbd8}.activity.working{color:#a7eed4}.activity.paused{color:#ffce8e}
 
 .tv-reference{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block}
+
+/* Keep station details readable without spending a separate line on every date. */
+.tv-row{padding:8px 12px}.tv-row p{margin:4px 0}.tv-row p.job-progress{padding-top:4px}
+@media (max-height:800px) and (min-width:701px){body{padding:10px 16px;gap:6px}header{gap:12px}h1{font-size:26px}.tv-brand{font-size:16px}.brand-logo{max-height:30px}.summary span{padding:3px 10px}#pinned-job{padding:5px 10px;font-size:18px}}

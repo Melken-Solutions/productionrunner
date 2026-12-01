@@ -16,11 +16,12 @@ function card(row){
  el.append(text('p',row.operation||'Production'));
  const counts={Ready:Math.max(0,(row.ready||0)-(row.running||0)-(row.paused||0)),Running:row.running,Paused:row.paused,Setup:row.setup,Inspection:row.inspection,Held:row.held,Upcoming:Math.max(0,(row.upcoming||0)-(row.setup||0)-(row.blocked||0)),Blocked:row.blocked,'Not released':row.planning};
  if(!row.whole_shop||!settings.show_progress||!row.progress||row.planning)el.append(text('p',Object.entries(counts).filter(([,v])=>v>0).map(([k,v])=>`${k}: ${v}`).join(' · ')||`${row.accepted} accepted`,'counts'));
- if(row.shipment&&!row.shipment.met)el.append(text('p',`Ship ${row.shipment.remaining} more by ${row.shipment.ship_date}`));else if(row.due)el.append(text('p',`Required ${row.due}`));
- if(settings.show_start&&row.planned_day)el.append(text('p',`Start ${row.planned_day}`));
+ const dates=[];if(settings.show_start&&row.planned_day)dates.push(`Start ${row.planned_day}`);
+ if(row.shipment&&!row.shipment.met)dates.push(`Ship ${row.shipment.remaining} more by ${row.shipment.ship_date}`);else if(row.due)dates.push(`Due ${row.due}`);
+ if(dates.length)el.append(text('p',dates.join(' · '),'schedule'));
  if(settings.show_operator&&(row.active_operators?.length||row.operator))el.append(text('p',row.active_operators?.length?`Recorded operator: ${row.active_operators.join(', ')}`:`Assigned: ${row.operator}`));
  if(settings.show_progress&&row.progress)el.append(text('p','Whole job: '+progressText(row.progress),'job-progress'));
- const ref=text('small',`${row.ticket_id}${row.source_reference?' · '+row.source_reference:''}`,'tv-reference');ref.title=ref.textContent;el.append(ref);if(row.destination)el.append(text('small','To: '+row.destination));return el;
+ const ref=text('small',`${row.ticket_id}${row.source_reference?' · '+row.source_reference:''}`,'tv-reference');ref.title=ref.textContent;el.append(ref);if(row.destination&&row.destination!==row.source_reference){ref.textContent+=' · To: '+row.destination;ref.title=ref.textContent;}return el;
 }
 function pages(rows,container){
  const measure=document.createElement('div');measure.className='measure';measure.style.width=container.clientWidth+'px';document.body.append(measure);
