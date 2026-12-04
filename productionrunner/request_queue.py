@@ -24,4 +24,5 @@ def select(conn,tenant,view,args):
     elif sort=='required':entries.sort(key=lambda r:r['required_date'] or '9999-99-99')
     elif sort=='part':entries.sort(key=lambda r:(r['pn'].casefold(),r['revision'].casefold()))
     elif sort=='stage':entries.sort(key=lambda r:({'preparing':0,'approved':1,'ticketed':2,'cancelled':3}[r['status']],r['required_date'] or '9999-99-99'))
-    return dict(entries=entries,queue_filters=filters,queue_total=total,queue_states=STATES,queue_sorts=SORTS,queue_types=TYPES,queue_sources=SOURCES)
+    closed={r['id'] for r in conn.execute("SELECT t.id FROM tickets t JOIN fulfillment_active_records f ON f.tenant_id=t.tenant_id AND f.ticket_id=t.id AND f.kind='depart' WHERE t.tenant_id=? GROUP BY t.id,t.quantity HAVING SUM(f.quantity)=t.quantity",(tenant,))}
+    return dict(closed_jobs=closed,entries=entries,queue_filters=filters,queue_total=total,queue_states=STATES,queue_sorts=SORTS,queue_types=TYPES,queue_sources=SOURCES)

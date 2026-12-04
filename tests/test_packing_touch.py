@@ -45,3 +45,14 @@ def test_touch_packing_records_saved_job_plan_evidence(app):
     packed=[e for e in events if e['step']=='packing']
     assert len(packed)==1 and packed[0]['criteria']=='Verify packing'
     assert json.loads(packed[0]['evidence'])['checks'][-1]['check']=='Verify packing'
+
+
+def test_bulk_ready_control_and_operation_dropdown(app):
+    c,tid=accepted(app)
+    assert b'data-mark-ready' in c.get('/packing/'+tid).data
+    from flask import render_template
+    with app.test_request_context('/'):
+        # The shared operation partial must use a choice even outside touch pages.
+        html=app.jinja_env.get_template('plan_evidence.html').render(ticket={'id':'test'},plan_key=1,job_plan=lambda t:dict(data=dict(operations={'1':dict(criteria='Verify packaging',station_name='Packing')})))
+        assert 'name="verification_result"' in html
+        assert 'name="plan_evidence" required' not in html
