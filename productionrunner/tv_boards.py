@@ -43,7 +43,7 @@ def board_data(conn,tenant_id,station_id=None):
         is_released=dispatch.get(ticket['id'],1)
         targets=units[ticket['id']] or [dict(id=None,state=ticket['state'])]
         per_op={op['id']:defaultdict(int) for op in ops}
-        stages=defaultdict(int);held=0;ready=0;inspection=0;accepted=0;final_held=0
+        stages=defaultdict(int);floor_replacements={};held=0;ready=0;inspection=0;accepted=0;final_held=0
         for target in targets:
             from .lots import info,quantity as lot_quantity
             lot=info(conn,tenant_id,target['id']) if target['id'] else None
@@ -64,7 +64,11 @@ def board_data(conn,tenant_id,station_id=None):
             elif not is_released:
                 stages['Awaiting planner release']+=amount
             elif current and outside_step(conn,tenant_id,current['id']):
-                stages[outside_status(conn,tenant_id,current['id'],target['id'])]+=amount
+                from .outside_processing import ledger
+                moves=ledger(conn,tenant_id,current['id'])
+                label=outside_status(conn,tenant_id,current['id'],target['id'],moves=moves)
+                stages[label]+=amount
+                floor_replacements[label]=outside_status(conn,tenant_id,current['id'],target['id'],include_vendor=False,moves=moves)
             elif current and piece_pending:
                 stages[(current['station_name'] or 'Unassigned')+' · First-piece approval required']+=amount
             elif current:
@@ -88,7 +92,7 @@ def board_data(conn,tenant_id,station_id=None):
                 stages['Packed / awaiting departure']+=delivery['waiting']
                 stages['Departed']+=delivery['departed']
                 stages={name:count for name,count in stages.items() if count}
-            output.append(dict(common,operation=' / '.join(f'{name}: {count}' for name,count in stages.items()),operator='',ready=ready,upcoming=0,held=held,inspection=inspection,planning=ticket['quantity']-accepted if not is_released else 0))
+            output.append(dict(common,floor_operation=' / '.join(floor_replacements.get(name,f'{name}: {count}') for name,count in stages.items()),operation=' / '.join(f'{name}: {count}' for name,count in stages.items()),operator='',ready=ready,upcoming=0,held=held,inspection=inspection,planning=ticket['quantity']-accepted if not is_released else 0))
     return output
 
 
@@ -156,7 +160,18 @@ def register_tv(app,db,roles_required,now):
                 delivery=progress(db(),g.tenant['id'],t)
                 job_quantities[tid]=quantities(db(),g.tenant['id'],t,delivery,progress_data[tid])
                 if delivery['available'] or delivery['waiting']:summary['shipping']+=1
+            from .tv_outside import waiting
+            vendor_rows=waiting(db(),g.tenant['id']) if station is None else []
+            by_ticket={r['ticket_id']:r for r in rows}
+            outside=[];outside_totals=defaultdict(int)
+            for vendor in vendor_rows:
+                row=by_ticket.get(vendor['ticket_id'])
+                if not row:continue
+                outside.append(dict(vendor,pn=row['pn'],revision=row['revision'],hot=row['hot'],source_reference=references[row['ticket_id']]['source_reference']))
+                outside_totals[row['ticket_id']]+=vendor['quantity']
             for row in rows:
+                row['outside_quantity']=outside_totals[row['ticket_id']]
+                row['outside_only']=bool(row['outside_quantity'] and row['outside_quantity']>=row['quantity']-job_quantities[row['ticket_id']]['shipped'] and not row.get('held') and not row.get('planning'))
                 row.update(references.get(row['ticket_id'],{}))
                 row['whole_shop']=station is None
                 row['progress']=job_quantities[row['ticket_id']]
@@ -164,4 +179,4 @@ def register_tv(app,db,roles_required,now):
                 row['activity']='working' if any(s['action']!='pause' for s in relevant) else 'paused' if relevant else 'waiting'
                 row['active_operators']=sorted({s['current_operator'] for s in relevant})
         brand=db().execute('SELECT display_name FROM organization_branding WHERE tenant_id=?',(g.tenant['id'],)).fetchone()
-        return jsonify(device=device,organization=(brand['display_name'] if brand and brand['display_name'] else g.tenant['name']),station=station['name'] if station else 'Whole shop',active=bool(station['active']) if station else True,generated_at=now(),rows=rows,settings=config,summary=summary)
+        return jsonify(device=device,organization=(brand['display_name'] if brand and brand['display_name'] else g.tenant['name']),station=station['name'] if station else 'Whole shop',active=bool(station['active']) if station else True,generated_at=now(),rows=rows,outside=outside,settings=config,summary=summary)

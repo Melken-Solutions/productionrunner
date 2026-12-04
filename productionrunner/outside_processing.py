@@ -33,11 +33,11 @@ def ledger(conn, tenant, operation):
     return moves
 
 
-def status(conn, tenant, operation, unit=None):
+def status(conn, tenant, operation, unit=None, include_vendor=True, moves=None):
     plan = step(conn, tenant, operation)
     if not plan:
         return ''
-    moves = ledger(conn, tenant, operation)
+    moves = ledger(conn, tenant, operation) if moves is None else moves
     from .lots import quantity as lot_quantity
     def amount(m): return lot_quantity(conn,tenant,unit) * int(unit in m['units']) if unit else m['quantity']
     sent = sum(amount(m) for m in moves if m['kind']=='send')
@@ -46,7 +46,7 @@ def status(conn, tenant, operation, unit=None):
     pending = sum(amount(m) for m in moves if m['kind']=='receive' and not m['inspection'])
     accepted = sum(amount(m) for m in moves if m['kind']=='receive' and m['inspection'] and m['inspection']['result']=='pass')
     parts = []
-    if sent > received:
+    if include_vendor and sent > received:
         overdue = ' · OVERDUE' if plan['due_date'] < datetime.now(timezone.utc).date().isoformat() else ''
         parts.append(f"At outside vendor: {sent-received} · {plan['vendor']} · due {plan['due_date']}{overdue}")
     if failed: parts.append(f'Outside inspection HOLD: {failed}')

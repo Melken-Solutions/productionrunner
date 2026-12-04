@@ -17,3 +17,5 @@
 .tv-quantity{border-left:1px solid #49606b;padding-left:14px}
 @container (min-width:760px){.tv-details{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)}.tv-details .tv-schedule{grid-column:auto;display:block;border-left:1px solid #49606b;padding-left:14px}}
 @container (max-width:440px){.tv-details{grid-template-columns:minmax(0,1fr)}.tv-quantity{border-left:0;padding-left:0}}
+
+#outside-strip{flex:none;background:#203947;border-left:5px solid #7b9aac;padding:7px 12px;border-radius:6px;font-size:18px;max-height:150px;overflow:hidden}#outside-strip[hidden]{display:none}#outside-strip.overdue{border-color:#ffb86a}#outside-strip.overdue>strong{color:#ffce8e}#outside-current{display:flex;flex-wrap:wrap;gap:3px 18px}#outside-current span{min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
