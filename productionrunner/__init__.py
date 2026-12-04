@@ -212,6 +212,8 @@ def create_app(config=None):
     register_dispatch(app, db, roles_required, now, lock_ticket, event)
     from .tv_boards import register_tv
     register_tv(app, db, roles_required, now)
+    from .hot_alerts import register as register_hot_alerts
+    register_hot_alerts(app,db,roles_required,now)
     from .shop_floor import register_shop_floor
     register_shop_floor(app, db, roles_required)
     from .developer_admin import register_developer
@@ -312,6 +314,9 @@ def create_app(config=None):
                 before = f"HOT {ticket['hot_priority']}" if ticket['hot_priority'] is not None else 'Normal'
                 after = f'HOT {priority}' if priority is not None else 'Normal'
                 event(ticket_id, 'priority_changed', f'{before} → {after}')
+                if ticket['hot_priority'] is None and priority is not None:
+                    from .hot_alerts import emit
+                    emit(db(),g.tenant['id'],ticket_id,event)
         return redirect(url_for('index'))
 
     @app.get('/scan')

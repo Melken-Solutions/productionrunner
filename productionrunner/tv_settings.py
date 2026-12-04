@@ -1,7 +1,7 @@
 """Audited per-login TV presentation settings; display accounts remain read-only."""
 import json
 from flask import g,request,abort,render_template,redirect,url_for
-DEFAULTS=dict(orientation='auto',layout='two',text_size='standard',cards=4,seconds=20,show_operator=False,show_start=False,show_progress=True,pin_hot=False)
+DEFAULTS=dict(orientation='auto',layout='two',text_size='standard',cards=4,seconds=20,show_operator=False,show_start=False,show_progress=True,pin_hot=False,hot_chime=False)
 
 
 def settings(conn,tenant,user):
@@ -15,7 +15,7 @@ def parse(form):
     try:data.update(cards=int(form.get('cards',4)),seconds=int(form.get('seconds',20)))
     except (ValueError,TypeError):abort(400,'Enter whole numbers for cards and page duration.')
     if not 1<=data['cards']<=10 or not 10<=data['seconds']<=60:abort(400,'Choose 1–10 cards per column and 10–60 seconds per page.')
-    data.update({k:form.get(k)=='yes' for k in ('show_operator','show_start','show_progress','pin_hot')})
+    data.update({k:form.get(k)=='yes' for k in ('show_operator','show_start','show_progress','pin_hot','hot_chime')})
     return data
 
 

@@ -104,7 +104,7 @@ def register_tv(app,db,roles_required,now):
     @app.before_request
     def restrict_display_account():
         if g.tv_device and request.endpoint=='account_security': abort(403)
-        if 'display' in getattr(g,'roles',[]) and request.endpoint not in {'static','login','logout','tv_boards','tv_board','tv_data','brand_logo','account_security','tv_setup','tv_pair_start','tv_pair_status'}:
+        if 'display' in getattr(g,'roles',[]) and request.endpoint not in {'hot_alert_feed','static','login','logout','tv_boards','tv_board','tv_data','brand_logo','account_security','tv_setup','tv_pair_start','tv_pair_status'}:
             abort(403,'This display account can only view TV boards.')
 
     def selected_station():
@@ -126,7 +126,7 @@ def register_tv(app,db,roles_required,now):
     def tv_board():
         station=selected_station()
         config=board_settings(db())
-        return render_template('tv_board.html',station=station,config=config,feed=url_for('tv_data',**{k:v for k,v in request.args.items() if k in {'station','screen','preview','orientation','layout','text_size','cards','seconds','show_operator','show_start','show_progress','pin_hot'}}))
+        return render_template('tv_board.html',station=station,config=config,feed=url_for('tv_data',**{k:v for k,v in request.args.items() if k in {'station','screen','preview','orientation','layout','text_size','cards','seconds','show_operator','show_start','show_progress','pin_hot','hot_chime'}}))
 
     @app.get('/tv/data')
     @roles_required()

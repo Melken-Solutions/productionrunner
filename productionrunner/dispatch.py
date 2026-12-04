@@ -176,4 +176,6 @@ def register_dispatch(app,db,roles_required,now,lock_ticket,event):
             db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id))
             release_snapshot(db(),g.tenant['id'],ticket,event,now())
             event(ticket_id,'ticket_released',why)
+            from .hot_alerts import emit
+            emit(db(),g.tenant['id'],ticket_id,event)
         return redirect(url_for('ticket_detail',ticket_id=ticket_id))
