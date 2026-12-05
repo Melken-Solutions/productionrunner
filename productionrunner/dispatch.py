@@ -21,10 +21,10 @@ def require_dispatch(conn,tenant_id,ticket_id,operation_id):
         abort(409,'Assigned station is inactive. Ask the planner to reassign this operation.')
 
 
-def snapshot(conn,tenant_id,ticket_id,operation_id,actor_id,timestamp,unit_id=None):
+def snapshot(conn,tenant_id,ticket_id,operation_id,actor_id,timestamp,unit_id=None,source_unit=None):
     a=assignment(conn,tenant_id,operation_id)
     if not a:
-        a=conn.execute('SELECT station_id,station_name,NULL AS operator_id,NULL AS username FROM work_sessions WHERE tenant_id=? AND ticket_id=? AND operation_id=? AND unit_id IS ? ORDER BY id DESC LIMIT 1',(tenant_id,ticket_id,operation_id,unit_id)).fetchone()
+        a=conn.execute('SELECT station_id,station_name,NULL AS operator_id,NULL AS username FROM work_sessions WHERE tenant_id=? AND ticket_id=? AND operation_id=? AND unit_id IS ? ORDER BY id DESC LIMIT 1',(tenant_id,ticket_id,operation_id,source_unit or unit_id)).fetchone()
     conn.execute('INSERT INTO completion_assignments(tenant_id,ticket_id,operation_id,unit_id,station_id,station_name,assigned_user_id,assigned_username,actual_user_id,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
                  (tenant_id,ticket_id,operation_id,unit_id,a['station_id'] if a else None,a['station_name'] if a else None,a['operator_id'] if a else None,a['username'] if a else None,actor_id,timestamp))
     return f"Station: {a['station_name'] if a else 'unassigned legacy work'}; assigned operator: {(a['username'] or 'unassigned') if a else 'unassigned'}; actual operator ID: {actor_id}"

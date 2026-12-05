@@ -212,6 +212,8 @@ def create_app(config=None):
     register_dispatch(app, db, roles_required, now, lock_ticket, event)
     from .tv_boards import register_tv
     register_tv(app, db, roles_required, now)
+    from .overlap import register as register_overlap
+    register_overlap(app,db,roles_required,now,event)
     from .hot_alerts import register as register_hot_alerts
     register_hot_alerts(app,db,roles_required,now)
     from .shop_floor import register_shop_floor
@@ -362,8 +364,6 @@ def create_app(config=None):
         tracking = request.form.get('tracking', 'batch')
         from .delivery_schedule import request_schedule
         staged=request_schedule(db(),g.tenant['id'],request_id)['mode']=='staged'
-        if staged and tracking=='batch':
-            abort(400,'Staged deliveries require production lots or independent serial units.')
         lot_mode=tracking=='lot'
         if lot_mode:tracking='batch'
         serials = [line.strip() for line in request.form.get('serials', '').splitlines() if line.strip()]
@@ -375,6 +375,11 @@ def create_app(config=None):
             abort(400, 'Provide exactly one unique serial number per unit (up to 80 characters each).')
         from . import request_job_plan as request_plan
         initial_plan = request_plan.get(db(),g.tenant['id'],request_id)
+        overlap=bool(initial_plan and initial_plan.get('overlap'))
+        if overlap and tracking=='serial':abort(400,'Overlapping quantity work uses batch tracking, not individually numbered serials.')
+        if overlap:lot_mode=True
+        if staged and tracking=='batch' and not lot_mode:
+            abort(400,'Staged deliveries require production lots or independent serial units.')
         instructions = intake_entry['description'] if initial_plan else request.form.get('instructions', '').strip()
         route = [line.strip() for line in request.form.get('route', '').splitlines() if line.strip()]
         if initial_plan:
@@ -411,7 +416,7 @@ def create_app(config=None):
             snapshot_material(db(),g.tenant['id'],request_id,ticket_id,event)
             if lot_mode:
                 from .lots import initialize
-                try:lot_size=int(request.form.get('lot_size',''))
+                try:lot_size=quantity if overlap else int(request.form.get('lot_size',''))
                 except ValueError:abort(400,'Choose the pieces per production lot. No automatic lot size is applied.')
                 initialize(db(),g.tenant['id'],ticket_id,quantity,lot_size)
                 event(ticket_id,'production_lots_enabled',json.dumps(dict(quantity=quantity,lot_size=lot_size)))

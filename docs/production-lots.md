@@ -42,3 +42,14 @@ Splits, holds, scrap, replacements, station confirmations, inspection and physic
 - No existing job is automatically converted or marked delivered by this release.
 
 Apply the additive migration before deploying. Local SQLite databases are upgraded through init-db after backup; cloud PostgreSQL uses the private productionrunner schema.
+
+
+## Overlapping internal operations (testing)
+
+For a new production request, enable **Allow overlapping internal operations (testing)** in the Job Plan. Save the approved plan as a part template to reuse this setting. Release starts with one quantity traveler for the whole order; there is no manual lot-size setup.
+
+At the station, start work as usual. Enter **Finished pieces**, review the operation checks, and tap **Checks passed — confirm pieces ready**. Routine verification defaults to checks passed; select measured results or a check-sheet reference when the plan requires those records. Only that quantity advances. The remaining pieces and their active work session stay at the original operation. A full-quantity confirmation finishes that session.
+
+Example: for 580 pieces, confirm 50 at the laser. Timesaver can start those 50 while the laser continues the remaining 530. Use unattended machine time only when the machine really runs unattended; the system still prevents double-counting attended labor. Each quantity retains its operation history and independent inspection requirement. Shipment schedules remain separate.
+
+This pilot applies to newly planned quantity jobs, not individually serialized work. It does not automatically change existing jobs. Partial handoffs are blocked after inspection, rework, packing, or outside-vendor custody history; finish those travelers together or use the controlled disposition workflow. A job supports up to 200 quantity groups. Splitting preserves total quantity; it does not record scrap or extra production—use the existing yield controls for those.

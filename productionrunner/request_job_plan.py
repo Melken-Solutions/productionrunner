@@ -27,6 +27,9 @@ def parse(form, previous=None):
         if not isinstance(plan, dict) or not isinstance(plan.get('steps'), list) or len(plan['steps']) > 20:
             raise ValueError
         cleaned = {'steps': [], 'dxf_required': plan.get('dxf_required') is True}
+        if 'overlap' in plan:
+            if not isinstance(plan['overlap'],bool):raise ValueError
+            cleaned['overlap']=plan['overlap']
         if plan.get('template_id'):
             cleaned['template_id']=int(plan['template_id'])
         for step in plan['steps']:
@@ -113,6 +116,7 @@ def apply(conn, tenant, rid, tid, user, stamp, event):
         return
     ops = conn.execute('SELECT id FROM operations WHERE tenant_id=? AND ticket_id=? ORDER BY sequence', (tenant, tid)).fetchall()
     data = dict(operations={}, dxf_required=plan['dxf_required'])
+    if plan.get('overlap'):data['overlap']=True
     if plan.get('template_id'):data['template_id']=plan['template_id']
     for op, step in zip(ops, plan['steps'], strict=True):
         data['operations'][str(op['id'])] = dict(criteria=step['criteria'], first_piece=step['first_piece'], **provenance(step))

@@ -1,3 +1,8 @@
+{% if request_overlap_enabled(tracking_entry.id) %}
+<input type="hidden" name="tracking" value="batch"><input type="hidden" name="lot_size" value="{{ tracking_entry.quantity }}">
+<p><strong>Overlapping operations enabled.</strong> Start with all {{ tracking_entry.quantity }} pieces together. Operators confirm finished quantities to make them available at the next operation. No lot size to configure.</p>
+<p>Delivery plan: {{ 'Produce & ship in stages' if request_delivery_schedule(tracking_entry.id).mode=='staged' else 'Ship all together' }}. Production handoffs do not change shipment dates or release requirements.</p>
+{% else %}
 {% set staged=request_delivery_schedule(tracking_entry.id).mode=='staged' %}
 <div data-quantity-tracking data-total="{{ tracking_entry.quantity }}">
 <p><strong>Delivery plan: {{ 'Produce & ship in stages' if staged else 'Ship all together' }}</strong></p>
@@ -6,3 +11,5 @@
 <p data-traveler-summary role="status">{% if staged %}Choose a lot quantity to see how many travelers will be created.{% else %}One traveler will carry all {{ tracking_entry.quantity }} pieces. No automatic split.{% endif %}</p>
 <p>Production lots are optional for shipping together. Choose them only if you want separate production travelers. Production lots and shipment quantities are separate decisions.</p>
 </div>
+
+{% endif %}

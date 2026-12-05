@@ -96,6 +96,8 @@ def register_job_plan(app,db,roles_required,now,lock_ticket,event):
                 if released(db(),g.tenant['id'],ticket_id) or t['state']!='ready':abort(409,'Released plans are locked. Use the documented hold/rework process for production issues.')
                 ops=db().execute('SELECT * FROM operations WHERE tenant_id=? AND ticket_id=? ORDER BY sequence',(g.tenant['id'],ticket_id)).fetchall()
                 data={'operations':{},'dxf_required':request.form.get('dxf_required')=='yes'}
+                previous=current(db(),g.tenant['id'],ticket_id)
+                if previous and previous['data'].get('overlap'):data['overlap']=True
                 for op in ops:
                     criteria=request.form.get('criteria_'+str(op['id']),'').strip()
                     if not 1<=len(criteria)<=2000:abort(400,'Provide acceptance criteria for every production operation.')

@@ -54,6 +54,7 @@
     });
     addButton.disabled = steps.length >= 20;
     const plan = {steps: steps.map(read), dxf_required: document.getElementById('request-plan-dxf').checked};
+    if(document.getElementById('request-plan-overlap').checked)plan.overlap=true;
     if (templateId) plan.template_id = templateId;
     root.querySelectorAll('[data-stage]').forEach(row => { plan[row.dataset.stage] = read(row); });
     document.getElementById('request-plan-json').value = JSON.stringify(plan);
@@ -90,6 +91,7 @@
     list.replaceChildren();
     root.querySelectorAll('[data-stage]').forEach(row => fill(row, plan[row.dataset.stage] || {}));
     document.getElementById('request-plan-dxf').checked = plan.dxf_required === true;
+    document.getElementById('request-plan-overlap').checked = plan.overlap === true;
     (plan.steps || [{}]).forEach(add);
     sync();
   });
@@ -100,6 +102,7 @@
     fill(row, saved?.[row.dataset.stage] || starter);templatePicker(row,row.dataset.stage);
   });
   document.getElementById('request-plan-dxf').checked = saved?.dxf_required === true;
+  document.getElementById('request-plan-overlap').checked = saved?.overlap === true;
   (saved?.steps || [{}]).forEach(add);
   addButton.addEventListener('click', () => add());
   root.addEventListener('input', sync); root.addEventListener('change', sync);

@@ -7,7 +7,7 @@
 <script type="application/json" id="operation-library-data">{{ operation_library()|tojson }}</script>
 <div id="request-plan-steps" class="stack"></div>
 <button type="button" id="request-plan-add">+ Add production step</button>
-<template id="request-plan-step"><fieldset class="stack"><legend>Production step <span data-number></span></legend>
+<label class="check"><input type="checkbox" id="request-plan-overlap">Allow overlapping internal operations (testing)</label><p>Record finished pieces once to make them available at the next station while the remaining work continues. Starts as one quantity group; shipping dates are unchanged.</p><template id="request-plan-step"><fieldset class="stack"><legend>Production step <span data-number></span></legend>
 
 <div class="grid"><label>Operation name<input data-field="name" maxlength="120" placeholder="Laser cut, drill holes, deburr, bend…"></label><label>Station<select data-field="station_id"><option value="">Choose station</option>{% for station in planning_stations() %}<option value="{{ station.id }}">{{ station.name }}</option>{% endfor %}</select></label></div>
 <label>Standard operation for this station<select data-operation-template><option value="">Choose a standard operation or use custom instructions</option></select></label><p class="muted" data-template-note></p>
