@@ -1,6 +1,6 @@
 # Reusable part Job Plans
 
-A manufacturing template belongs to one organization and one exact catalog PN/drawing revision. It is an explicitly approved set of defaults, not an automatic reuse of the most recent job.
+Each organization has one current manufacturing template per catalog part number, tied to its approved drawing revision. It is an explicitly approved set of defaults, not an automatic reuse of the most recent job.
 
 ## First-time setup
 
@@ -13,7 +13,7 @@ Planner and admin roles can publish and withdraw templates. Publishing creates a
 
 ## Repeat requests
 
-Select the catalog PN/revision on **New production request**. Its latest approved template fills the ordered operations, station assignments, instructions, acceptance checks, first-piece requirements, final inspection/packing/shipping checks, DXF requirement, material and handling notes, and outside vendor/service instructions.
+Select the catalog PN/revision on **New production request**. When its drawing revision matches, the current approved template fills the ordered operations, station assignments, instructions, acceptance checks, first-piece requirements, final inspection/packing/shipping checks, DXF requirement, material and handling notes, and outside vendor/service instructions.
 
 Each request keeps a separate copy and records its template origin. Quantity, due dates, request source and references, destination, sheet estimate, vendor PO/return date and operator assignments remain job-specific. Vendor return dates must be entered for the new request. Custom shop fields continue to follow organization configuration.
 
@@ -27,4 +27,11 @@ Changes to a request or JobRunner do not update the template. Publish explicitly
 
 Existing jobs retain their plan and source template ID. Historical template rows cannot be updated or deleted. Tenant-scoped lookups and composite foreign keys prevent cross-organization references. PostgreSQL storage uses the private productionrunner schema and grants the runtime only SELECT/INSERT on template revisions.
 
-The additive migration must run before deploying this release. No templates are inferred or bulk-created from existing requests.
+This update requires no schema migration. Existing saves are treated as history; the newest save per part number is current. No templates are inferred or bulk-created from existing requests.
+
+
+## One current template per part number
+
+The Job templates library shows one current manufacturing plan per part number within the organization. Saving a plan again updates that entry; older saves remain in Template history, collapsed by default. Existing requests and released jobs keep their snapshots.
+
+The current plan remains tied to its approved drawing revision. Selecting another drawing revision does not silently load that plan: review and publish a plan for the new revision to replace the current defaults. Withdrawing or archiving the current plan does not revive an older version. Stock-only shipments cannot publish manufacturing templates.

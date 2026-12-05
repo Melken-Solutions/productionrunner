@@ -174,3 +174,55 @@ def test_template_library_blocks_stale_and_hides_withdrawn(app):
     assert page.status_code==200 and b'Needs update' in page.data and b'Use template' not in page.data
     assert post(c,f'/parts/{part}/plan-template/withdraw',version='1',reason='Process needs review').status_code==302
     assert b'No saved job templates yet' in c.get('/job-templates').data
+
+
+
+def test_one_current_template_per_pn_across_drawing_revisions(app):
+    c,plan,rid,part=approved(app)
+    assert publish(app,c,rid).status_code==302
+    old=c.get(f'/parts/{part}/plan-template').json['template']
+    other=add_part(c,revision='B').location.split('/')[-1]
+    new=receive(c,revision='B',**payload(plan)).location.split('/')[-1]
+    assert decision(app,c,new).status_code==302
+    assert publish(app,c,new,0).status_code==409
+    assert publish(app,c,new,1).status_code==302
+    page=c.get('/job-templates').data
+    assert page.count(b'Use template')==1
+    assert (b'part_id='+other.encode()) in page
+    assert c.get(f'/parts/{part}/plan-template').json['template'] is None
+    assert c.get(f'/parts/{other}/plan-template').json['template']['revision']==2
+    assert receive(c,**payload(dict(plan,template_id=old['id']))).status_code==409
+    history=c.get(f'/parts/{part}/plan-templates').data
+    assert b'Revision 1' in history and b'Revision 2' in history
+    assert b'<details class="card"><summary>Template history' in history
+    assert post(c,f'/parts/{other}/plan-template/withdraw',version='2',reason='Needs review').status_code==302
+    assert b'No saved job templates yet' in c.get('/job-templates').data
+    assert c.get(f'/parts/{part}/plan-template').json['template'] is None
+
+
+def test_stock_shipment_cannot_publish_manufacturing_template(app):
+    from test_stock_orders import create
+    c=app.test_client();response,_=create(app,c)
+    assert response.status_code==302
+    req=rows(app,'SELECT * FROM intake_requests')[0]
+    response=publish(app,c,req['id'])
+    assert response.status_code==409
+    assert b'Stock-only shipments' in response.data
+    assert not rows(app,'SELECT * FROM part_plan_templates')
+
+
+def test_legacy_per_revision_numbers_do_not_collide_on_next_save(app):
+    from productionrunner.database import connect
+    c,plan,rid,part=approved(app)
+    assert publish(app,c,rid).status_code==302
+    assert publish(app,c,rid,1).status_code==302
+    other=add_part(c,revision='B').location.split('/')[-1]
+    new=receive(c,revision='B',**payload(plan)).location.split('/')[-1]
+    assert decision(app,c,new).status_code==302
+    # Legacy versions counted separately for each drawing revision.
+    with connect(app.config['DATABASE']) as db:
+        db.execute("INSERT INTO part_plan_templates(tenant_id,part_id,revision,status,data,source_request_id,actor_id,reason,created_at) SELECT tenant_id,?,1,status,data,?,actor_id,'Legacy save',created_at FROM part_plan_templates ORDER BY id DESC LIMIT 1",(other,new))
+        db.commit()
+    assert publish(app,c,rid,1).status_code==302
+    assert c.get(f'/parts/{part}/plan-template').json['template']['revision']==3
+    assert c.get('/job-templates').data.count(b'Use template')==1

@@ -1,4 +1,4 @@
-"""Approved, immutable manufacturing defaults for one organization and part revision."""
+"""Approved, immutable manufacturing defaults for one organization and part number."""
 import json
 from flask import abort, g, jsonify, redirect, render_template, request, url_for
 from . import request_job_plan
@@ -9,8 +9,12 @@ from .vendors import validate_request as validate_vendor, validate as validate_v
 
 
 def latest(conn, tenant, part):
-    row=conn.execute('SELECT * FROM part_plan_templates WHERE tenant_id=? AND part_id=? ORDER BY revision DESC LIMIT 1',(tenant,part)).fetchone()
+    row=conn.execute('SELECT t.* FROM part_plan_templates t JOIN part_revisions p ON p.tenant_id=t.tenant_id AND p.id=t.part_id WHERE t.tenant_id=? AND p.pn=(SELECT pn FROM part_revisions WHERE id=? AND tenant_id=t.tenant_id) ORDER BY t.id DESC LIMIT 1',(tenant,part)).fetchone()
     return dict(row,content=json.loads(row['data'])) if row else None
+
+
+def next_revision(conn,tenant,part):
+    return conn.execute('SELECT COALESCE(MAX(t.revision),0)+1 FROM part_plan_templates t JOIN part_revisions p ON p.id=t.part_id AND p.tenant_id=t.tenant_id WHERE t.tenant_id=? AND p.pn=(SELECT pn FROM part_revisions WHERE id=? AND tenant_id=t.tenant_id)',(tenant,part)).fetchone()[0]
 
 
 def check_source(conn, tenant, rid, plan, previous=None):
@@ -63,7 +67,7 @@ def register(app, db, roles_required, now):
     def job_template_library():
         from werkzeug.exceptions import HTTPException
         search=request.args.get('q','').strip()
-        rows=db().execute("SELECT t.*,p.pn,p.revision AS part_revision,p.description FROM part_plan_templates t JOIN part_revisions p ON p.tenant_id=t.tenant_id AND p.id=t.part_id WHERE t.tenant_id=? AND t.status='approved' AND NOT EXISTS(SELECT 1 FROM part_plan_templates newer WHERE newer.tenant_id=t.tenant_id AND newer.part_id=t.part_id AND newer.revision>t.revision) AND NOT EXISTS(SELECT 1 FROM part_catalog_controls c WHERE c.part_id=p.id AND c.archived=1) ORDER BY p.pn,p.revision",(g.tenant['id'],)).fetchall()
+        rows=db().execute("SELECT t.*,p.pn,p.revision AS part_revision,p.description FROM part_plan_templates t JOIN part_revisions p ON p.tenant_id=t.tenant_id AND p.id=t.part_id WHERE t.tenant_id=? AND t.status='approved' AND NOT EXISTS(SELECT 1 FROM part_plan_templates newer JOIN part_revisions np ON np.tenant_id=newer.tenant_id AND np.id=newer.part_id WHERE newer.tenant_id=t.tenant_id AND np.pn=p.pn AND newer.id>t.id) AND NOT EXISTS(SELECT 1 FROM part_catalog_controls c WHERE c.part_id=p.id AND c.archived=1) ORDER BY p.pn,p.revision",(g.tenant['id'],)).fetchall()
         templates=[]
         for row in rows:
             item=dict(row,content=json.loads(row['data']))
@@ -84,7 +88,7 @@ def register(app, db, roles_required, now):
         with db():
             db().execute('BEGIN')
             template=latest(db(),g.tenant['id'],part_id)
-            if not template or template['status']!='approved':
+            if not template or template['status']!='approved' or str(template['part_id'])!=str(part_id):
                 return jsonify(template=None)
             problem=availability(db(),g.tenant['id'],template)
             if problem:return jsonify(error=problem),409
@@ -94,8 +98,9 @@ def register(app, db, roles_required, now):
     @roles_required('planner','admin')
     def part_plan_templates(part_id):
         selected=part(part_id)
-        history=db().execute('SELECT t.*,u.username FROM part_plan_templates t JOIN users u ON u.id=t.actor_id WHERE t.tenant_id=? AND t.part_id=? ORDER BY t.revision DESC',(g.tenant['id'],part_id)).fetchall()
+        history=db().execute('SELECT t.*,u.username,p.revision AS drawing_revision FROM part_plan_templates t JOIN users u ON u.id=t.actor_id JOIN part_revisions p ON p.id=t.part_id AND p.tenant_id=t.tenant_id WHERE t.tenant_id=? AND p.pn=? ORDER BY t.id DESC',(g.tenant['id'],selected['pn'])).fetchall()
         current=latest(db(),g.tenant['id'],part_id)
+        if current:selected=part(current['part_id'])
         return render_template('plan_templates.html',part=selected,history=history,current=current)
 
     @app.post('/requests/<rid>/plan-template')
@@ -109,6 +114,8 @@ def register(app, db, roles_required, now):
             req=get_request(db(),g.tenant['id'],rid)
             if req['status'] not in ('approved','ticketed') or str(req['version'])!=request.form.get('version'):
                 abort(409,'Approve the request first, then reload it before publishing its plan.')
+            if req['ticket_id'] and db().execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action='stock_order_created'",(g.tenant['id'],req['ticket_id'])).fetchone():
+                abort(409,'Stock-only shipments do not create manufacturing templates.')
             plan=request_job_plan.validate(db(),g.tenant['id'],rid)
             if not plan:abort(409,'This request does not have a complete Job Plan.')
             material=validate_material(db(),g.tenant['id'],rid)
@@ -119,7 +126,7 @@ def register(app, db, roles_required, now):
             plan=dict(plan);plan.pop('template_id',None)
             content=dict(plan=plan,material={k:material[k] for k in ('material_id','material_version','spec','notes')} if material else None,
                          outside={k:v for k,v in (get_plan(db(),g.tenant['id'],rid) or {}).items() if k not in ('due_date','reference')} or None)
-            rev=previous['revision']+1 if previous else 1
+            rev=next_revision(db(),g.tenant['id'],req['part_id'])
             cur=db().execute("INSERT INTO part_plan_templates(tenant_id,part_id,revision,status,data,source_request_id,actor_id,reason,created_at) VALUES(?,?,?,'approved',?,?,?,?,?)",
                              (g.tenant['id'],req['part_id'],rev,json.dumps(content),rid,g.user['id'],why,now()))
             log(db(),g.tenant['id'],g.user['id'],rid,'part_plan_template_approved',dict(template_id=cur.lastrowid,revision=rev,reason=why),now())
@@ -136,5 +143,5 @@ def register(app, db, roles_required, now):
             if not old or old['status']!='approved' or str(old['revision'])!=request.form.get('version'):
                 abort(409,'Template changed. Reload before withdrawing.')
             db().execute("INSERT INTO part_plan_templates(tenant_id,part_id,revision,status,data,source_request_id,actor_id,reason,created_at) VALUES(?,?,?,'withdrawn',?,?,?,?,?)",
-                         (g.tenant['id'],part_id,old['revision']+1,old['data'],old['source_request_id'],g.user['id'],why,now()))
+                         (g.tenant['id'],old['part_id'],next_revision(db(),g.tenant['id'],old['part_id']),old['data'],old['source_request_id'],g.user['id'],why,now()))
         return redirect(url_for('part_plan_templates',part_id=part_id))
