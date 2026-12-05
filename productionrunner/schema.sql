@@ -778,25 +778,28 @@ CREATE TRIGGER IF NOT EXISTS operation_templates_no_delete BEFORE DELETE ON oper
 
 -- Job-linked conversations and per-person read receipts.
 CREATE TABLE IF NOT EXISTS job_threads (
- id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL,ticket_id TEXT NOT NULL,unit_id TEXT,station_id INTEGER,
+ id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL,ticket_id TEXT,unit_id TEXT,station_id INTEGER,
  owner_id INTEGER REFERENCES users(id),
  category TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','acknowledged','resolved')),
  created_by INTEGER NOT NULL,created_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,
- UNIQUE(tenant_id,ticket_id,id),
+ UNIQUE(tenant_id,ticket_id,id), UNIQUE(tenant_id,id),
+ CHECK(ticket_id IS NOT NULL OR station_id IS NOT NULL), CHECK(unit_id IS NULL OR ticket_id IS NOT NULL),
  FOREIGN KEY(tenant_id,ticket_id) REFERENCES tickets(tenant_id,id),
  FOREIGN KEY(tenant_id,ticket_id,unit_id) REFERENCES serial_units(tenant_id,ticket_id,id),
  FOREIGN KEY(tenant_id,station_id) REFERENCES stations(tenant_id,id),
  FOREIGN KEY(tenant_id,created_by) REFERENCES memberships(tenant_id,user_id)
 );
 CREATE TABLE IF NOT EXISTS job_messages (
- id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,ticket_id TEXT NOT NULL,thread_id INTEGER NOT NULL,
+ id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,ticket_id TEXT,thread_id INTEGER NOT NULL,
  actor_id INTEGER NOT NULL,body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 2000),created_at TEXT NOT NULL,
+ FOREIGN KEY(tenant_id,thread_id) REFERENCES job_threads(tenant_id,id),
  FOREIGN KEY(tenant_id,ticket_id,thread_id) REFERENCES job_threads(tenant_id,ticket_id,id),
  FOREIGN KEY(tenant_id,actor_id) REFERENCES memberships(tenant_id,user_id)
 );
 CREATE TABLE IF NOT EXISTS job_message_reads (
- tenant_id INTEGER NOT NULL,ticket_id TEXT NOT NULL,thread_id INTEGER NOT NULL,user_id INTEGER NOT NULL,last_message_id INTEGER NOT NULL,
+ tenant_id INTEGER NOT NULL,ticket_id TEXT,thread_id INTEGER NOT NULL,user_id INTEGER NOT NULL,last_message_id INTEGER NOT NULL,
  PRIMARY KEY(tenant_id,thread_id,user_id),
+ FOREIGN KEY(tenant_id,thread_id) REFERENCES job_threads(tenant_id,id),
  FOREIGN KEY(tenant_id,ticket_id,thread_id) REFERENCES job_threads(tenant_id,ticket_id,id),
  FOREIGN KEY(tenant_id,user_id) REFERENCES memberships(tenant_id,user_id)
 );

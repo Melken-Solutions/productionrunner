@@ -7,6 +7,9 @@ from .intake import actor
 CATEGORIES=['Drawing question','DXF issue','Material issue','Quality concern','Quantity mismatch','Help needed','Ready for planner review','Other']
 # Stable keys identify complete messages, not user-editable text posted by clients.
 _BUILTINS=[
+ ('job-ready','Job ready at your station','A job is ready for your station. Please review the traveler and its current priority.','Help needed','reply'),
+ ('status-update','Please send a status update','Please send an update on the work at your station.','Help needed','reply'),
+ ('labels-ready','Shipping labels ready','The shipping documents are available. Please open the shipment and use the current label packet.','Help needed','reply'),
  ('drawing-mismatch','Drawing does not match','The drawing does not match this traveler. Please confirm the correct drawing and revision.','Drawing question','request'),
  ('drawing-unclear','Drawing needs clarification','The drawing is unclear. Please review the requirements with me.','Drawing question','request'),
  ('dxf-missing','DXF missing or will not load','The DXF is missing or will not load. Please check the production file.','DXF issue','request'),

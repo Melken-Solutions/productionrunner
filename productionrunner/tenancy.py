@@ -51,6 +51,7 @@ def register_commands(app):
                 raise click.ClickException('Legacy database: stop the app and run migrate-tenancy with an explicit organization and backup path.')
             migrate_template_source(conn)
             migrate_shipping_methods(conn)
+            migrate_station_messages(conn,schema)
             conn.executescript(schema)
             # Existing SQLite installs retain embedded bytes. Remote storage is PostgreSQL-only.
             for table in ('part_revisions', 'part_dxf'):
@@ -218,3 +219,26 @@ def migrate_shipping_methods(conn):
             conn.rollback();raise
         finally:
             conn.execute('PRAGMA legacy_alter_table=OFF');conn.execute('PRAGMA foreign_keys=ON')
+
+
+def migrate_station_messages(conn,schema):
+    columns=conn.execute('PRAGMA table_info(job_threads)').fetchall()
+    if not any(r[1]=='ticket_id' and r[3] for r in columns):return
+    tables=('job_threads','job_messages','job_message_reads')
+    conn.commit();conn.execute('PRAGMA foreign_keys=OFF');conn.execute('PRAGMA legacy_alter_table=ON')
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        for table in tables:
+            start=schema.index('CREATE TABLE IF NOT EXISTS '+table+' (')
+            definition=schema[start:schema.index(');',start)+2].replace(table,table+'_new',1)
+            objects=[r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name=? AND type IN ('trigger','index') AND sql IS NOT NULL",(table,))]
+            names=','.join(r[1] for r in conn.execute('PRAGMA table_info('+table+')'))
+            conn.execute(definition);conn.execute(f'INSERT INTO {table}_new({names}) SELECT {names} FROM {table}')
+            conn.execute('DROP TABLE '+table);conn.execute(f'ALTER TABLE {table}_new RENAME TO {table}')
+            for sql in objects:conn.execute(sql)
+        if conn.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Message migration foreign-key check failed')
+        conn.commit()
+    except Exception:
+        conn.rollback();raise
+    finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF');conn.execute('PRAGMA foreign_keys=ON')
