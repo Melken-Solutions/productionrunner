@@ -164,7 +164,7 @@ def register_intake(app, db, roles_required, now):
             delivery_schedule.save_request(db(),g.tenant['id'],g.user['id'],rid,schedule,now())
             log(db(), g.tenant['id'], g.user['id'], rid, 'request_received', dict(data, outside_processing=outside,material=material,job_plan=plan,custom_fields=custom), now())
         if request.form.get('next_action')=='release' and 'planner' in g.roles:
-            return redirect(url_for('release_review',rid=rid,template=request.form.get('save_template','')))
+            return redirect(url_for('release_review',rid=rid))
         return redirect(url_for('intake_detail', rid=rid))
 
     @app.get('/requests/<rid>')
@@ -226,7 +226,7 @@ def register_intake(app, db, roles_required, now):
                 delivery_schedule.save_request(db(),g.tenant['id'],g.user['id'],rid,schedule,now(),why)
                 log(db(), g.tenant['id'], g.user['id'], rid, 'request_edited', dict(before=dict(before,outside_processing=previous_outside,material=previous_material,job_plan=previous_plan,custom_fields=previous_custom), after=dict(data,outside_processing=outside,material=material,job_plan=plan,custom_fields=custom), reason=why, approval_invalidated=row['status']=='approved'), now())
         if request.form.get('next_action')=='release' and 'planner' in g.roles:
-            return redirect(url_for('release_review',rid=rid,template=request.form.get('save_template','')))
+            return redirect(url_for('release_review',rid=rid))
         return redirect(url_for('intake_detail', rid=rid))
 
     @app.post('/requests/<rid>/documents')

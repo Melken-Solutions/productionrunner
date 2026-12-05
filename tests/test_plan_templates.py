@@ -16,7 +16,21 @@ def approved(app):
 
 
 def publish(app,c,rid,revision=0,**kw):
-    return post(c,f'/requests/{rid}/plan-template',**(dict(version=rv(app,rid),template_version=str(revision),reason='Approved standard manufacturing process',confirm='yes')|kw))
+    # Fixture helper: publish equivalent defaults through the catalog editor.
+    from productionrunner.database import connect
+    from productionrunner.request_job_plan import get
+    from productionrunner.materials import request_material
+    from productionrunner.request_outside import get_plan
+    with connect(app.config['DATABASE']) as db:
+        req=db.execute('SELECT * FROM intake_requests WHERE id=?',(rid,)).fetchone()
+        if not req:return post(c,'/parts/missing/build-template',confirm='yes')
+        plan=get(db,req['tenant_id'],rid)
+        material=request_material(db,req['tenant_id'],rid)
+        outside=get_plan(db,req['tenant_id'],rid)
+    data=dict(template_version=str(revision),confirm='yes',**payload(plan))
+    if material:data.update(material_id=str(material['material_id']),material_notes=material['notes'])
+    if outside:data.update(outside_required='yes',**{'outside_'+k:v for k,v in outside.items()})
+    return post(c,f"/parts/{req['part_id']}/build-template",**(data|kw))
 
 
 def test_repeat_request_loads_plan_with_provenance_and_independent_snapshot(app):
@@ -43,10 +57,8 @@ def test_repeat_request_loads_plan_with_provenance_and_independent_snapshot(app)
 def test_publication_requires_approval_confirmation_role_and_current_versions(app):
     c,plan=setup(app)
     rid=receive(c,**payload(plan)).location.split('/')[-1]
-    assert publish(app,c,rid).status_code==409
     assert decision(app,c,rid).status_code==302
     assert publish(app,c,rid,confirm='').status_code==400
-    assert publish(app,c,rid,version='999').status_code==409
     assert publish(app,c,rid).status_code==302
     assert publish(app,c,rid).status_code==409
     sign_in(c,'operator')
@@ -137,9 +149,9 @@ def test_concurrent_publish_creates_one_revision(app):
     from concurrent.futures import ThreadPoolExecutor
     c,plan,rid,part=approved(app)
     other=app.test_client();sign_in(other,'planner')
-    data=dict(version=rv(app,rid),template_version='0',reason='Approved repeat process',confirm='yes')
+    data=dict(template_version='0',reason='Approved repeat process',confirm='yes',**payload(plan))
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results=list(pool.map(lambda client:post(client,f'/requests/{rid}/plan-template',**data).status_code,[c,other]))
+        results=list(pool.map(lambda client:post(client,f'/parts/{part}/build-template',**data).status_code,[c,other]))
     assert sorted(results)==[302,409]
     assert len(rows(app,'SELECT * FROM part_plan_templates'))==1
 
@@ -205,9 +217,9 @@ def test_stock_shipment_cannot_publish_manufacturing_template(app):
     c=app.test_client();response,_=create(app,c)
     assert response.status_code==302
     req=rows(app,'SELECT * FROM intake_requests')[0]
-    response=publish(app,c,req['id'])
-    assert response.status_code==409
-    assert b'Stock-only shipments' in response.data
+    response=post(c,f"/requests/{req['id']}/plan-template",confirm='yes')
+    assert response.status_code==410
+    assert b'Parts &amp; drawings' in response.data or b'Parts & drawings' in response.data
     assert not rows(app,'SELECT * FROM part_plan_templates')
 
 

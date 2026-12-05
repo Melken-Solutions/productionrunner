@@ -4,12 +4,14 @@ Each organization has one current manufacturing template per catalog part number
 
 ## First-time setup
 
-1. Create a production request and complete its Job Plan, material and any vendor plan.
-2. Approve the request after reviewing the production documents.
-3. On the request, open **Save as approved part template**, review the reusable defaults and enter an approval reason.
-4. The new template revision is visible under **Parts & drawings → part → Manufacturing template & history**.
+1. Open **Parts & drawings → Add PN/drawing revision** and enter the part and drawing (plus DXF if needed).
+2. Choose **Save part & create build template**. The part is saved immediately; no production request or JobRunner is created.
+3. Select material, ordered stations/operations, work instructions, checks and optional outside vendor/service defaults.
+4. Review against the drawing revision and choose **Approve & save build template**.
 
-Planner and admin roles can publish and withdraw templates. Publishing creates a new immutable revision, records the approver, reason and source request, and requires the latest revision number to prevent concurrent overwrites. Template withdrawal prevents new reuse; it does not revoke an existing request or released job.
+For an existing part, open its page and choose **Create / edit build template**. Use **Save part only** for stock-only items or when you will prepare the plan later. An incomplete plan cannot be approved; the part remains in the catalog without a template until a complete plan is saved.
+
+Planner and admin roles maintain templates in the catalog. Each save records the approving user and an immutable version. The latest version replaces the PN’s current defaults; existing orders keep their snapshots. Production-request and release screens do not publish templates. Quantity, order/ERP references, shipment dates and vendor purchase order/return date belong to each job, not this editor.
 
 ## Repeat requests
 
@@ -23,11 +25,11 @@ Saving a request is still a preparation draft. Document approval, material/vendo
 
 ## Revisions and existing jobs
 
-Changes to a request or JobRunner do not update the template. Publish explicitly from an approved request to create a new standard revision. Publishing from a ticketed request uses the original approved request plan, not subsequent edits on its JobRunner; the UI labels this distinction.
+Changes to a request or JobRunner do not update the template. Edit and approve the template in Parts & drawings to update the standard. Older template versions may retain a historical source-request link; new versions are created directly from the catalog.
 
 Existing jobs retain their plan and source template ID. Historical template rows cannot be updated or deleted. Tenant-scoped lookups and composite foreign keys prevent cross-organization references. PostgreSQL storage uses the private productionrunner schema and grants the runtime only SELECT/INSERT on template revisions.
 
-This update requires no schema migration. Existing saves are treated as history; the newest save per part number is current. No templates are inferred or bulk-created from existing requests.
+Apply the catalog_build_templates migration before deploying this update; it makes the historical source-request link optional. Local SQLite installs apply the equivalent migration through init-db. Existing saves are treated as history; the newest save per part number is current. No templates are inferred or bulk-created from existing requests.
 
 
 ## One current template per part number

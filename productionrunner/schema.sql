@@ -704,7 +704,7 @@ CREATE INDEX IF NOT EXISTS shipping_departures_owner_lookup ON shipping_departur
 CREATE TABLE IF NOT EXISTS part_plan_templates (
  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, part_id TEXT NOT NULL,
  revision INTEGER NOT NULL CHECK(revision>0), status TEXT NOT NULL CHECK(status IN ('approved','withdrawn')),
- data TEXT NOT NULL, source_request_id TEXT NOT NULL, actor_id INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL,
+ data TEXT NOT NULL, source_request_id TEXT, actor_id INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL,
  UNIQUE(tenant_id,id), UNIQUE(tenant_id,part_id,revision),
  FOREIGN KEY(tenant_id,part_id) REFERENCES part_revisions(tenant_id,id),
  FOREIGN KEY(tenant_id,source_request_id) REFERENCES intake_requests(tenant_id,id),

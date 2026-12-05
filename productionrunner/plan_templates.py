@@ -125,34 +125,33 @@ def register(app, db, roles_required, now):
         if current:selected=part(current['part_id'])
         return render_template('plan_templates.html',part=selected,history=history,current=current)
 
+    @app.route('/parts/<part_id>/build-template',methods=['GET','POST'])
+    @roles_required('planner','admin')
+    def edit_build_template(part_id):
+        from .catalog_templates import content_from_form
+        selected=part(part_id)
+        current=latest(db(),g.tenant['id'],part_id)
+        if request.method=='POST':
+            with db():
+                db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'])
+                selected=part(part_id)
+                if db().execute('SELECT 1 FROM part_catalog_controls WHERE part_id=? AND archived=1',(part_id,)).fetchone():abort(409,'Restore this catalog revision before creating its build template.')
+                current=latest(db(),g.tenant['id'],part_id)
+                if request.form.get('template_version','0')!=str(current['revision'] if current else 0):abort(409,'Template changed. Reload and review the current version.')
+                if request.form.get('confirm')!='yes':abort(400,'Confirm the build plan is approved for this drawing revision.')
+                content=content_from_form(db(),g.tenant['id'],selected,request.form)
+                reason=request.form.get('reason','').strip() or 'Catalog manufacturing plan reviewed and approved'
+                if len(reason)>500:abort(400,'Reason is too long.')
+                db().execute("INSERT INTO part_plan_templates(tenant_id,part_id,revision,status,data,source_request_id,actor_id,reason,created_at) VALUES(?,?,?,'approved',?,NULL,?,?,?)",(g.tenant['id'],part_id,next_revision(db(),g.tenant['id'],part_id),json.dumps(content),g.user['id'],reason,now()))
+            return redirect(url_for('part_plan_templates',part_id=part_id))
+        # A different drawing revision must be planned and reviewed explicitly.
+        content=current['content'] if current and str(current['part_id'])==str(part_id) else {}
+        return render_template('build_template_editor.html',part=selected,current=current,content=content,catalog_plan=content.get('plan'))
+
     @app.post('/requests/<rid>/plan-template')
     @roles_required('planner','admin')
     def publish_plan_template(rid):
-        why=request.form.get('reason','').strip()
-        if not 1<=len(why)<=500 or request.form.get('confirm')!='yes':
-            abort(400,'Review the manufacturing defaults and record an approval reason.')
-        with db():
-            db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'])
-            req=get_request(db(),g.tenant['id'],rid)
-            if req['status'] not in ('approved','ticketed') or str(req['version'])!=request.form.get('version'):
-                abort(409,'Approve the request first, then reload it before publishing its plan.')
-            if req['ticket_id'] and db().execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action='stock_order_created'",(g.tenant['id'],req['ticket_id'])).fetchone():
-                abort(409,'Stock-only shipments do not create manufacturing templates.')
-            plan=request_job_plan.validate(db(),g.tenant['id'],rid)
-            if not plan:abort(409,'This request does not have a complete Job Plan.')
-            material=validate_material(db(),g.tenant['id'],rid)
-            validate_vendor(db(),g.tenant['id'],rid)
-            previous=latest(db(),g.tenant['id'],req['part_id'])
-            if request.form.get('template_version','0')!=str(previous['revision'] if previous else 0):
-                abort(409,'Another user updated this part template. Reload and review the latest revision.')
-            plan=dict(plan);plan.pop('template_id',None)
-            content=dict(plan=plan,material={k:material[k] for k in ('material_id','material_version','spec','notes')} if material else None,
-                         outside={k:v for k,v in (get_plan(db(),g.tenant['id'],rid) or {}).items() if k not in ('due_date','reference')} or None)
-            rev=next_revision(db(),g.tenant['id'],req['part_id'])
-            cur=db().execute("INSERT INTO part_plan_templates(tenant_id,part_id,revision,status,data,source_request_id,actor_id,reason,created_at) VALUES(?,?,?,'approved',?,?,?,?,?)",
-                             (g.tenant['id'],req['part_id'],rev,json.dumps(content),rid,g.user['id'],why,now()))
-            log(db(),g.tenant['id'],g.user['id'],rid,'part_plan_template_approved',dict(template_id=cur.lastrowid,revision=rev,reason=why),now())
-        return redirect(url_for('part_plan_templates',part_id=req['part_id']))
+        abort(410,'Create or update build templates in Parts & drawings, not on a production request.')
 
     @app.post('/parts/<part_id>/plan-template/withdraw')
     @roles_required('planner','admin')

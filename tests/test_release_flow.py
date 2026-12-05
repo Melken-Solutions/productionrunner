@@ -7,7 +7,8 @@ from test_plan_templates import publish
 def test_guided_review_and_existing_guards(app):
     c,plan=setup(app)
     r=receive(c,**payload(plan),next_action='release',save_template='yes')
-    assert '/release-review?template=yes' in r.location
+    assert r.location.endswith('/release-review')
+    assert b'name="save_template"' not in c.get(r.location).data
     rid=r.location.split('/')[2]
     page=c.get(r.location)
     assert page.status_code==200

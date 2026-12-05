@@ -49,6 +49,7 @@ def register_commands(app):
             columns = {r[1] for r in conn.execute('PRAGMA table_info(tickets)')}
             if columns and 'tenant_id' not in columns:
                 raise click.ClickException('Legacy database: stop the app and run migrate-tenancy with an explicit organization and backup path.')
+            migrate_template_source(conn)
             conn.executescript(schema)
             # Existing SQLite installs retain embedded bytes. Remote storage is PostgreSQL-only.
             for table in ('part_revisions', 'part_dxf'):
@@ -169,3 +170,27 @@ def register_commands(app):
             finally:
                 conn.execute('PRAGMA foreign_keys=ON')
         click.echo(f'Migrated all legacy records to {tenant}. Backup: {backup}')
+
+
+def migrate_template_source(conn):
+    """SQLite equivalent of DROP NOT NULL; keep ids, foreign keys and audit triggers."""
+    columns=conn.execute('PRAGMA table_info(part_plan_templates)').fetchall()
+    if not any(r[1]=='source_request_id' and r[3] for r in columns):return
+    definition=conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='part_plan_templates'").fetchone()[0]
+    objects=[r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name='part_plan_templates' AND type IN ('trigger','index') AND sql IS NOT NULL")]
+    conn.commit();conn.execute('PRAGMA foreign_keys=OFF');conn.execute('PRAGMA legacy_alter_table=ON')
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        definition=re.sub(r'(?i)source_request_id\s+TEXT\s+NOT NULL','source_request_id TEXT',definition)
+        definition=definition.replace('part_plan_templates','part_plan_templates_new',1)
+        conn.execute(definition)
+        conn.execute('INSERT INTO part_plan_templates_new SELECT * FROM part_plan_templates')
+        conn.execute('DROP TABLE part_plan_templates')
+        conn.execute('ALTER TABLE part_plan_templates_new RENAME TO part_plan_templates')
+        for sql in objects:conn.execute(sql)
+        if conn.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Template migration foreign-key check failed')
+        conn.commit()
+    except Exception:
+        conn.rollback();raise
+    finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF');conn.execute('PRAGMA foreign_keys=ON')

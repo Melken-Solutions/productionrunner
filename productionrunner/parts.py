@@ -158,7 +158,7 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
                     save_dxf(part_id, dxf_data, dxf_stored)
         except sqlite3.IntegrityError:
             abort(409, 'That PN/revision already exists. Add a new revision to change its drawing.')
-        return redirect(url_for('part_detail', part_id=part_id))
+        return redirect(url_for('edit_build_template' if request.form.get('next_action')=='build_template' else 'part_detail', part_id=part_id))
 
     @app.get('/parts/<part_id>')
     @roles_required()

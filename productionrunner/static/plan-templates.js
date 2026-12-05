@@ -44,7 +44,7 @@
       const body=await response.json();
       if (token!==generation) return;
       if (!response.ok) throw new Error(body.error || 'Template unavailable. Review the part template before continuing.');
-      if (!body.template) {status.textContent='No approved template for this PN/revision yet. Build the plan, then save it as a template after approval.'; return;}
+      if (!body.template) {status.textContent='No approved template for this PN/revision yet. Create the build template in Parts & drawings, or plan this request as a one-off.'; return;}
       const t=body.template;
       root.dispatchEvent(new CustomEvent('loadtemplate',{detail:{...t.plan,template_id:t.id}}));
       set('material_id',t.material?.material_id); set('material_notes',t.material?.notes);
