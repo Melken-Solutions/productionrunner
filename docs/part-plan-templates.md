@@ -35,3 +35,6 @@ This update requires no schema migration. Existing saves are treated as history;
 The Job templates library shows one current manufacturing plan per part number within the organization. Saving a plan again updates that entry; older saves remain in Template history, collapsed by default. Existing requests and released jobs keep their snapshots.
 
 The current plan remains tied to its approved drawing revision. Selecting another drawing revision does not silently load that plan: review and publish a plan for the new revision to replace the current defaults. Withdrawing or archiving the current plan does not revive an older version. Stock-only shipments cannot publish manufacturing templates.
+
+
+Parts & drawings, each part’s detail page, and the New request part selector show build-template status before planning: **Build template ready**, **No build template**, **Build template needs review**, **Build template withdrawn**, or **Template for Rev … — review required**. Ready means an approved template for that exact drawing revision with available configured dependencies; the normal job release checks still apply.

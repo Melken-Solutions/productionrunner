@@ -53,9 +53,31 @@ def availability(conn, tenant, template):
 
 
 def register(app, db, roles_required, now):
+    def build_template_status(part):
+        from werkzeug.exceptions import HTTPException
+        if not hasattr(g,'build_templates'):
+            rows=db().execute('SELECT t.*,p.pn,p.revision AS drawing_revision FROM part_plan_templates t JOIN part_revisions p ON p.id=t.part_id AND p.tenant_id=t.tenant_id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM part_plan_templates n JOIN part_revisions np ON np.id=n.part_id AND np.tenant_id=n.tenant_id WHERE n.tenant_id=t.tenant_id AND np.pn=p.pn AND n.id>t.id)',(g.tenant['id'],)).fetchall()
+            g.build_templates={r['pn']:dict(r,content=json.loads(r['data'])) for r in rows}
+            g.build_template_statuses={}
+        if part['id'] in g.build_template_statuses:return g.build_template_statuses[part['id']]
+        t=g.build_templates.get(part['pn'])
+        code,label='missing','No build template'
+        if t:
+            if t['status']!='approved':code,label='withdrawn','Build template withdrawn'
+            elif t['part_id']!=part['id']:code,label='revision','Template for Rev '+t['drawing_revision']+' — review required'
+            else:
+                try:problem=availability(db(),g.tenant['id'],t)
+                except HTTPException as error:
+                    if error.code not in (400,409):raise
+                    problem=error.description
+                code,label=('review','Build template needs review') if problem else ('ready','Build template ready')
+        result=dict(code=code,label=label)
+        g.build_template_statuses[part['id']]=result
+        return result
+
     @app.context_processor
     def context():
-        return dict(part_plan_template=lambda part:latest(db(),g.tenant['id'],part), template_origin=lambda ident:db().execute('SELECT part_id,revision FROM part_plan_templates WHERE tenant_id=? AND id=?',(g.tenant['id'],ident)).fetchone())
+        return dict(build_template_status=build_template_status,part_plan_template=lambda part:latest(db(),g.tenant['id'],part), template_origin=lambda ident:db().execute('SELECT part_id,revision FROM part_plan_templates WHERE tenant_id=? AND id=?',(g.tenant['id'],ident)).fetchone())
 
     def part(part_id):
         row=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? AND id=?',(g.tenant['id'],part_id)).fetchone()

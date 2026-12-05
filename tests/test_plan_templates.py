@@ -226,3 +226,22 @@ def test_legacy_per_revision_numbers_do_not_collide_on_next_save(app):
     assert publish(app,c,rid,1).status_code==302
     assert c.get(f'/parts/{part}/plan-template').json['template']['revision']==3
     assert c.get('/job-templates').data.count(b'Use template')==1
+
+
+
+def test_build_template_status_visible_before_part_selection(app):
+    c,plan,rid,part=approved(app)
+    assert b'No build template' in c.get('/parts').data
+    assert b'No build template' in c.get('/requests/new').data
+    assert publish(app,c,rid).status_code==302
+    for path in ('/parts','/requests/new','/parts/'+part):
+        assert b'Build template ready' in c.get(path).data
+    other=add_part(c,revision='B').location.split('/')[-1]
+    assert b'Template for Rev A' in c.get('/requests/new').data
+    assert b'Template for Rev A' in c.get('/parts/'+other).data
+    from productionrunner.database import connect
+    with connect(app.config['DATABASE']) as db:
+        db.execute('UPDATE stations SET active=0 WHERE id=?',(plan['steps'][0]['station_id'],));db.commit()
+    assert b'Build template needs review' in c.get('/parts').data
+    assert post(c,f'/parts/{part}/plan-template/withdraw',version='1',reason='Review').status_code==302
+    assert b'Build template withdrawn' in c.get('/parts').data
