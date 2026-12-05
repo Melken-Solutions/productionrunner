@@ -16,7 +16,7 @@ def setup(app,**changes):
 
 def test_required_coating_and_immutable_job_snapshot(app):
     c,mid=setup(app)
-    assert b'Sheet material' in c.get('/requests/new').data
+    assert b'Material' in c.get('/requests/new').data
     rid=receive(c,material_id=mid).location.split('/')[-1]
     assert decision(app,c,rid).status_code==409
     data=FIELDS|PLAN|dict(material_id=mid,outside_service='Clear coating',version=rv(app,rid),reason='Vendor added',planned_sheets='1.5',material_notes='Protect visible face')

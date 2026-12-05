@@ -13,8 +13,8 @@ from .pin_auth import audit
 STEPS = (
  ('profile','Your company','Confirm your company name and contact details.','admin_organization',False),
  ('brand','Make it yours','Add your logo and shop colors.','admin_branding',True),
- ('stations','Your shop floor','Review stations or apply the sheet-metal starter.','shop_setup',False),
- ('materials','Approved materials','Review metals, gauges and finishes.','materials_admin',False),
+ ('stations','Your shop floor','Define your stations or preview an optional setup profile.','shop_setup',False),
+ ('materials','Approved materials','Define your material families and the properties you use.','materials_admin',False),
  ('vendors','Outside partners','Add vendors if your work leaves the building.','vendors_admin',True),
  ('team','Bring your team','Invite people and choose their roles.','invitations',True),
  ('parts','Parts and drawings','Add parts, drawings and production files.','import_parts',True),

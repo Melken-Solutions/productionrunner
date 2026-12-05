@@ -625,13 +625,13 @@ CREATE TABLE IF NOT EXISTS shipping_destinations (
 );
 CREATE TABLE IF NOT EXISTS shipping_rules (
  tenant_id INTEGER NOT NULL REFERENCES tenants(id), source TEXT NOT NULL,
- purpose TEXT NOT NULL CHECK(purpose IN ('stock','order')), method TEXT NOT NULL CHECK(method IN ('fedex','ltl')),
+ purpose TEXT NOT NULL CHECK(purpose IN ('stock','order')), method TEXT NOT NULL CHECK(method IN ('parcel','fedex','ltl')),
  label_owner TEXT NOT NULL CHECK(label_owner IN ('planner','packing','either')),
  PRIMARY KEY(tenant_id,source)
 );
 CREATE TABLE IF NOT EXISTS shipping_plans (
  tenant_id INTEGER NOT NULL, ticket_id TEXT NOT NULL, destination_id INTEGER NOT NULL,
- purpose TEXT NOT NULL CHECK(purpose IN ('stock','order')), method TEXT NOT NULL CHECK(method IN ('fedex','ltl')),
+ purpose TEXT NOT NULL CHECK(purpose IN ('stock','order')), method TEXT NOT NULL CHECK(method IN ('parcel','fedex','ltl')),
  label_owner TEXT NOT NULL CHECK(label_owner IN ('planner','packing','either')), source TEXT NOT NULL, source_reference TEXT NOT NULL,
  PRIMARY KEY(tenant_id,ticket_id), FOREIGN KEY(tenant_id,ticket_id) REFERENCES tickets(tenant_id,id),
  FOREIGN KEY(tenant_id,destination_id) REFERENCES shipping_destinations(tenant_id,id)
@@ -639,7 +639,7 @@ CREATE TABLE IF NOT EXISTS shipping_plans (
 CREATE TABLE IF NOT EXISTS shipping_loads (
  id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL REFERENCES tenants(id), destination_id INTEGER NOT NULL,
  destination_name TEXT NOT NULL, destination_address TEXT NOT NULL,
- method TEXT NOT NULL CHECK(method IN ('fedex','ltl')), label_owner TEXT NOT NULL CHECK(label_owner IN ('planner','packing','either')),
+ method TEXT NOT NULL CHECK(method IN ('parcel','fedex','ltl')), label_owner TEXT NOT NULL CHECK(label_owner IN ('planner','packing','either')),
  state TEXT NOT NULL DEFAULT 'building' CHECK(state IN ('building','requested','ready','departed')),
  version INTEGER NOT NULL DEFAULT 0, manifest_version INTEGER NOT NULL DEFAULT 0,
  carrier TEXT NOT NULL DEFAULT '', reference TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,

@@ -21,13 +21,13 @@ def revision(c,path='/requests/new'):
 
 def test_starter_review_scoping_idempotence_and_existing_preservation(app):
  c=admin(app)
- assert b'Laser 1' in c.get('/admin/shop-setup').data
- assert post(c,'/admin/shop-setup',groups=['stations','materials'],starter_version='sheet-metal-v1',reason='Start').status_code==400
- args=dict(groups=['stations','materials'],starter_version='sheet-metal-v1',reason='Reviewed shop setup',confirm='yes')
+ assert b'Laser 1' in c.get('/admin/shop-setup?profile=sheet-metal').data
+ assert post(c,'/admin/shop-setup',groups=['stations','materials'],profile='sheet-metal',starter_version='sheet-metal-v2',reason='Start').status_code==400
+ args=dict(groups=['stations','materials'],profile='sheet-metal',starter_version='sheet-metal-v2',reason='Reviewed shop setup',confirm='yes')
  assert post(c,'/admin/shop-setup',**args).status_code==302
  assert len(rows(app,'SELECT * FROM stations'))==7
  assert len(rows(app,'SELECT * FROM materials'))==6
- assert len(rows(app,'SELECT * FROM material_choices'))==10
+ assert len(rows(app,'SELECT * FROM material_choices'))==9
  with sqlite3.connect(app.config['DATABASE']) as conn:conn.execute("UPDATE stations SET active=0 WHERE name='Laser 1'")
  before=[tuple(r) for r in rows(app,'SELECT * FROM materials')]
  assert post(c,'/admin/shop-setup',**args).status_code==302

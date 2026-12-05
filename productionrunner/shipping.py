@@ -81,7 +81,7 @@ def register_shipping(app, db, roles_required, now, event):
                 log('destination_created',dict(name=name,address=address,reason=why))
             elif request.form.get('action')=='rule':
                 source,purpose,method,owner=[request.form.get(k) for k in ('source','purpose','method','label_owner')]
-                if source not in SOURCES or purpose not in {'stock','order'} or method not in {'fedex','ltl'} or owner not in {'planner','packing','either'}:abort(400,'Choose valid shipping defaults.')
+                if source not in SOURCES or purpose not in {'stock','order'} or method not in {'parcel','fedex','ltl'} or owner not in {'planner','packing','either'}:abort(400,'Choose valid shipping defaults.')
                 old=db().execute('SELECT * FROM shipping_rules WHERE tenant_id=? AND source=?',(g.tenant['id'],source)).fetchone()
                 db().execute('INSERT INTO shipping_rules VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,source) DO UPDATE SET purpose=excluded.purpose,method=excluded.method,label_owner=excluded.label_owner',(g.tenant['id'],source,purpose,method,owner))
                 log('rule_saved',dict(source=source,purpose=purpose,method=method,label_owner=owner,previous=dict(old) if old else None,reason=why))
@@ -105,7 +105,7 @@ def register_shipping(app, db, roles_required, now, event):
                 if db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(g.tenant['id'],ticket_id)).fetchone():abort(409,'Shipping plan is frozen while boxes exist.')
                 dest=db().execute('SELECT id FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],request.form.get('destination_id'))).fetchone()
                 purpose,method,owner=[request.form.get(k) for k in ('purpose','method','label_owner')]
-                if not dest or purpose not in {'stock','order'} or method not in {'fedex','ltl'} or owner not in {'planner','packing','either'}:abort(400,'Select destination and shipping options.')
+                if not dest or purpose not in {'stock','order'} or method not in {'parcel','fedex','ltl'} or owner not in {'planner','packing','either'}:abort(400,'Select destination and shipping options.')
                 why=text('reason')
                 db().execute('INSERT INTO shipping_plans VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id,ticket_id) DO UPDATE SET destination_id=excluded.destination_id,purpose=excluded.purpose,method=excluded.method,label_owner=excluded.label_owner',(g.tenant['id'],ticket_id,dest[0],purpose,method,owner,source['source'],source['source_reference']))
                 event(ticket_id,'shipping_plan_saved',json.dumps(dict(destination_id=dest[0],purpose=purpose,method=method,label_owner=owner,reason=why)))

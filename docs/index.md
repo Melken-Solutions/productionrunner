@@ -39,3 +39,5 @@ Feature guides describe implemented behavior and explicit limitations. The archi
 - [Daily workspace, calendar and quantity progress](daily-workspace.md)
 
 - [ERP configuration, demand references and clearance](erp-demand.md)
+
+- [Customer-neutral workflow audit and boundaries](customer-neutral-workflows.md)

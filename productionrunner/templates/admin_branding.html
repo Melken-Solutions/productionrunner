@@ -15,7 +15,7 @@
 <div class="row"><button name="action" value="preview">Preview changes</button><button name="action" value="save">Save branding</button><button class="secondary" name="action" value="reset">Reset to defaults</button></div>
 </form>
 <section class="card"><h2>{{ 'Unsaved' if preview else 'Current' }} appearance</h2>
-<div class="brand-sample"><div class="brand-sample-heading">{% include 'brand_identity.html' %}<p>Laser 1 · Station queue</p></div><p><span class="badge hot">HOT 1</span> <span class="badge held">Held</span> Status colors remain consistent.</p></div>
+<div class="brand-sample"><div class="brand-sample-heading">{% include 'brand_identity.html' %}<p>Workstation · Station queue</p></div><p><span class="badge hot">HOT 1</span> <span class="badge held">Held</span> Status colors remain consistent.</p></div>
 <div class="brand-print-sample"><p>Printed traveler identity</p>{% include 'brand_identity.html' %}<p>PN-EXAMPLE · Rev A · Serial S1</p><p>Production identifiers and barcodes remain black on white.</p></div>
 </section><p>Reload open pages to see saved changes. Existing paper copies do not change. Logos are normalized to PNG; original drawing and DXF files are never modified.</p>
 {% endblock %}

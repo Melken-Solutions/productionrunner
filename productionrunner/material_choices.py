@@ -6,7 +6,7 @@ from flask import abort, g, request, render_template, redirect, url_for
 from .intake import actor
 from .pin_auth import audit
 
-LABELS = {'metal':'Metal','alloy':'Grade / alloy','gauge':'Gauge','thickness_mm':'Thickness (mm)','finish':'Stock finish','stock_size':'Sheet size','required_service':'Required outside service'}
+LABELS = {'metal':'Material family','alloy':'Grade / alloy','gauge':'Gauge','thickness_mm':'Thickness (mm)','finish':'Stock finish','stock_size':'Stock size','required_service':'Required outside service'}
 SCOPED = {'alloy','gauge','thickness_mm','finish'}
 
 

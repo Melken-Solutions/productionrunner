@@ -50,6 +50,7 @@ def register_commands(app):
             if columns and 'tenant_id' not in columns:
                 raise click.ClickException('Legacy database: stop the app and run migrate-tenancy with an explicit organization and backup path.')
             migrate_template_source(conn)
+            migrate_shipping_methods(conn)
             conn.executescript(schema)
             # Existing SQLite installs retain embedded bytes. Remote storage is PostgreSQL-only.
             for table in ('part_revisions', 'part_dxf'):
@@ -194,3 +195,26 @@ def migrate_template_source(conn):
         conn.rollback();raise
     finally:
         conn.execute('PRAGMA legacy_alter_table=OFF');conn.execute('PRAGMA foreign_keys=ON')
+
+
+def migrate_shipping_methods(conn):
+    """Expand transport choices without rewriting existing shipments or foreign keys."""
+    for table in ('shipping_rules','shipping_plans','shipping_loads'):
+        row=conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone()
+        if not row or "method IN ('fedex','ltl')" not in row[0]:continue
+        objects=[r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name=? AND type IN ('trigger','index') AND sql IS NOT NULL",(table,))]
+        sequence=conn.execute('SELECT seq FROM sqlite_sequence WHERE name=?',(table,)).fetchone()
+        conn.commit();conn.execute('PRAGMA foreign_keys=OFF');conn.execute('PRAGMA legacy_alter_table=ON')
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            definition=row[0].replace(table,table+'_new',1).replace("method IN ('fedex','ltl')","method IN ('parcel','fedex','ltl')")
+            conn.execute(definition);conn.execute(f'INSERT INTO {table}_new SELECT * FROM {table}')
+            conn.execute(f'DROP TABLE {table}');conn.execute(f'ALTER TABLE {table}_new RENAME TO {table}')
+            for sql in objects:conn.execute(sql)
+            if sequence:conn.execute('UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name=?',(sequence[0],table))
+            if conn.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Shipping migration foreign-key check failed')
+            conn.commit()
+        except Exception:
+            conn.rollback();raise
+        finally:
+            conn.execute('PRAGMA legacy_alter_table=OFF');conn.execute('PRAGMA foreign_keys=ON')

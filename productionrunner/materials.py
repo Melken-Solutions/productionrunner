@@ -92,7 +92,7 @@ def register_materials(app,db,roles_required):
             data={k:request.form.get(k,'').strip() for k in FIELDS}
             if not data['name']:
                 data['name']=' · '.join(data[k] for k in ('gauge','metal','alloy','finish','thickness_mm','stock_size','required_service') if data[k])
-            if any(len(v)>(1000 if k=='handling' else 200) for k,v in data.items()) or any(not data[k] for k in ('name','metal','gauge','finish')):abort(400,'Provide name, metal, gauge and finish within the field limits.')
+            if any(len(v)>(1000 if k=='handling' else 200) for k,v in data.items()) or any(not data[k] for k in ('name','metal')):abort(400,'Provide a name and material family within the field limits. Gauge and finish are optional when not applicable.')
             if data['thickness_mm']:
                 try:
                     v=Decimal(data['thickness_mm'])

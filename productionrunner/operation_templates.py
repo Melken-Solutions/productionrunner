@@ -5,8 +5,10 @@ LEGACY_INSPECTION_CRITERIA = 'Part matches the approved drawing and revision. Cr
 
 KINDS=('production','inspection','packing','shipping')
 STARTERS=[
+ ('general-production','Production operation','production','Perform the operation using the released drawing, specification and approved work instructions. Verify the correct inputs and setup before work. Record finished quantity and identify nonconforming items.','Verify identity, revision, quantity and the specified acceptance criteria. Record required results. Segregate nonconforming items before downstream work.',False),
+ ('assembly','Assembly','production','Verify components, revisions and quantities against the approved assembly instructions. Assemble in the specified sequence using approved tooling and settings. Identify and segregate nonconforming assemblies.','Verify required components, orientation, fit and specified fastening or joining requirements. Perform the specified functional and visual checks. Record finished quantity and required evidence.',False),
  ('laser','Laser cut','production','Verify material type and sheet condition. Confirm drawing revision matches the work order and DXF matches the drawing. Cut all features completely. Verify specified dimensions. Identify and segregate nonconforming parts.','Material matches drawing requirements. Geometry, holes and cutouts are complete and correctly located. Critical dimensions meet drawing tolerances. Edges have no excessive dross, slag or burn marks. Confirm this lot’s completed quantity and account for held or scrapped parts. Acceptable for downstream fabrication.',True),
- ('deburr','Deburr — Timesaver','production','Deburr using the approved Timesaver setup. Protect the specified surface finish and verify edges safely after processing.','No burrs or sharp edges remain. No surface damage from deburring. Dimensions remain within drawing tolerances. Perform safe visual and tactile inspection using the approved method.',False),
+ ('deburr','Deburr','production','Deburr using the approved equipment and setup. Protect the specified surface finish and verify edges safely after processing.','No burrs or sharp edges remain. No surface damage from deburring. Dimensions remain within drawing tolerances. Perform safe visual and tactile inspection using the approved method.',False),
  ('stamp','Stamping','production','Apply the specified marking using the approved tool template. Verify the correct tool, template revision and marking information before stamping.','Marking is present and legible. Content, location and orientation match the tool template. Depth is acceptable with no distortion, dents, cracks or surface damage. Apply these checks only where stamping is required.',False),
  ('inspection','Final inspection','inspection','','Part matches the approved drawing and revision. Critical dimensions meet specified tolerances. Required deburring is complete with no sharp edges. Where required, marking is correct, legible and properly located. No unacceptable damage or defects. Record results and disposition; acceptance requires an authorized inspector under the job’s inspection policy.',False),
  ('packing','Packing','packing','','Pack only accepted parts. Confirm PN, revision and this box’s quantity. Protect surfaces and prevent transit damage using the specified packaging. Include required documentation. Verify box identification and cleanliness.',False),
@@ -15,7 +17,8 @@ STARTERS=[
 
 # These are suggestions, not equipment qualifications or automatic route assignments.
 STATION_HINTS = {
-    'laser': r'laser', 'deburr': r'time\s*saver|deburr', 'stamp': r'stamp|mark|bend',
+    'assembly': r'assembl', 'general-production': r'production',
+    'laser': r'laser', 'deburr': r'time\s*saver|deburr', 'stamp': r'stamp|mark',
     'drill': r'drill', 'countersink': r'drill', 'counterbore': r'drill', 'tap': r'drill|tap',
     'bend': r'bend|brak[e]?\s*press|press\s*brake',
     'inspection': r'inspect', 'packing': r'pack', 'shipping': r'pack|ship',
