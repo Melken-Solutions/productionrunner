@@ -1,0 +1,21 @@
+{% set workspace=job_workspace(ticket) %}
+<section class="card job-workspace" aria-label="Job overview">
+  <div class="heading"><div><p class="eyebrow">{{ ticket.id }} · {{ workspace.status }}</p><h2>{{ ticket.pn }} <span class="muted">rev {{ ticket.revision }}</span></h2></div>{% if workspace.action %}<a class="button" data-job-next-action href="{{ workspace.action.url }}">{{ workspace.action.label }}</a>{% endif %}</div>
+  {% if workspace.source %}<p>{{ workspace.source.source_reference or 'No source reference' }} · {{ workspace.source.destination }} · Required {{ workspace.source.required_date or 'date not set' }}</p>{% endif %}
+  {% if workspace.station %}<p>Selected station: <strong>{{ workspace.station.name }}</strong></p>{% endif %}
+  {% if workspace.note %}<p role="status">{{ workspace.note }}</p>{% endif %}
+  <div class="job-metrics">
+    {% for key,label in [('ordered','Ordered'),('underway','Underway'),('inspection','Awaiting inspection'),('accepted','Ready to pack'),('packed','Packed'),('shipped','Shipped')] %}<div><strong data-job-quantity="{{ key }}">{{ workspace.summary[key] }}</strong><span>{{ label }}</span></div>{% endfor %}
+    <div><strong data-job-quantity="remaining">{{ workspace.remaining }}</strong><span>Still owed</span></div>
+  </div>
+  <p>{{ workspace.summary.not_started }} {{ 'awaiting stock pick' if workspace.stock else 'not started' }} · {{ workspace.summary.held }} on hold. Underway counts traveler quantities with recorded work. Still owed includes all unshipped pieces.</p>
+  {% if not workspace.summary.consistent %}<p class="alert">Quantities need reconciliation. Review job progress before proceeding.</p>{% endif %}
+  <nav class="job-links" aria-label="Job sections">
+    <a href="{{ url_for('job_progress',ticket_id=ticket.id) }}">Progress</a>
+    {% if not workspace.stock %}<a href="{{ url_for('job_plan_detail',ticket_id=ticket.id) }}">Plan &amp; route</a>{% endif %}
+    {% set workspace_drawing=drawing_for(ticket) %}{% if workspace_drawing %}<a href="{{ url_for('part_detail',part_id=workspace_drawing.id) }}">Drawing &amp; DXF</a>{% endif %}
+    <a href="{{ url_for('delivery_detail',ticket_id=ticket.id) }}">Packing &amp; shipping</a>
+    {% if outside_plans(ticket) %}<a href="{{ url_for('outside_detail',ticket_id=ticket.id) }}">Outside processing</a>{% endif %}
+    {% if workspace.messages is not none %}<a href="{{ url_for('job_inbox',ticket=ticket.id) }}">Messages · {{ workspace.messages.open }} open{% if workspace.messages.unread %} · {{ workspace.messages.unread }} unread{% endif %}</a><a href="{{ url_for('new_job_message',ticket_id=ticket.id) }}">{{ 'Message floor' if 'planner' in g.roles or 'admin' in g.roles else 'Ask planning' }}</a>{% endif %}
+  </nav>
+</section>

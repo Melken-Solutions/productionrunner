@@ -228,6 +228,8 @@ def create_app(config=None):
     register_erp(app,db,roles_required,now,lock_ticket,event)
     from .production_calendar import register as register_calendar
     register_calendar(app,db,roles_required,lock_ticket,event)
+    from .job_workspace import register as register_job_workspace
+    register_job_workspace(app,db)
     from .daily_work import register as register_daily_work
     register_daily_work(app,db,roles_required,now)
     from .job_deletion import register as register_job_deletion

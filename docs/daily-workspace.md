@@ -10,6 +10,14 @@ Open **Calendar**, choose the week start, then expand a job under **Assign or mo
 
 Planned work days are shown on operator travelers and in Today. They do not change customer required dates or staged shipment deadlines, reserve machine capacity, change HOT ordering, or authorize production. This is day planning, not an automatic capacity scheduler.
 
+## Job overview
+
+Open a job from the queue to see its overview above the existing traveler details. Batch, lot and serial job pages show ordered, underway, awaiting inspection, ready to pack, packed, shipped and still owed. These use the same quantity calculation as the TV boards. Underway counts the quantity of travelers with recorded work; it is not a count of finished pieces. Still owed includes all unshipped pieces.
+
+A prominent next-action link uses the current role and selected or primary station. Operators can open a ready station task; authorized inspectors can open inspection; packing and departure links lead to their existing checks. Planners can review readiness or overall progress. Stock orders start at Verify stock pick. Closed and cancelled jobs have no next-action button. Links do not grant new permissions or bypass checks.
+
+Job section links open progress, plan, documents, packing/shipping and messages. Outside processing appears only when the job has an outside step. Messages opens the job-filtered inbox while retaining normal conversation access rules. Batch and serial audit histories are collapsed until requested. Refresh the page for current quantities; the overview is not a live feed.
+
 ## Quantity progress
 
 Open **Quantity progress** on the job. Ordered, shipped and still owed summarize customer fulfillment. **Where the units are now** counts active quantities once: current operation, inspection, hold, packing or departure. An operation bucket includes waiting and active work; it is not a completed-production claim. Historical scrap is separate and replacements remain active. The expandable completed-through-step table is cumulative and must not be added across steps. All counts come from existing production and reversal-aware fulfillment records. A reconciliation warning appears if active counts do not equal the order.
@@ -18,7 +26,7 @@ Open **Quantity progress** on the job. Ordered, shipped and still owed summarize
 
 An unreleased Job Plan shows **Release readiness**, including documents, required DXF, material review, final-stage stations/checks, internal assignments, vendor rules and delivery date review. Links open the appropriate existing editor. Review items are not automatically approval failures: unassigned pickup still requires explicit planner authorization at release. The release action continues to enforce current backend checks and require the planner's review.
 
-On a catalog part, choose **Make this part again**. An approved template loads the manufacturing defaults. Enter order-specific quantity, dates, customer and destination, then choose **Use saved plan — go to review**. The route remains editable and the review highlights missing order details. Saving still creates a draft; document approval and production release remain separate.
+On a catalog part, choose **Make this part again**. An approved template loads the manufacturing defaults. Enter order-specific quantity, dates, customer and destination, then choose **Use saved plan — go to review**. The route remains editable and the review highlights missing order details. Save a draft when preparation is incomplete, or use Review & release to floor to complete one review and release.
 
 ## Help ownership
 

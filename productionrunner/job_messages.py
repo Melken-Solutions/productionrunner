@@ -59,7 +59,12 @@ def register(app,db,roles_required,now):
 
     @app.get('/messages')
     @roles_required(*ROLES)
-    def job_inbox():return render_template('job_inbox.html',threads=inbox())
+    def job_inbox():
+        selected=request.args.get('ticket','')
+        job=ticket(selected) if selected else None
+        items=inbox()
+        if selected:items=[r for r in items if r['ticket_id']==selected]
+        return render_template('job_inbox.html',threads=items,selected_job=job)
 
     @app.get('/messages/unread')
     @roles_required(*ROLES)

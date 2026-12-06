@@ -39,3 +39,18 @@ def test_atomic_release_recovers_lost_response_and_works_without_javascript(app)
         assert all(r[0]==1 for r in rows(app,'SELECT released FROM ticket_dispatch'))
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_job_workspace_tablet_action_under_csp(app):
+    from test_lots import setup
+    from test_workflow import rows
+    c,tid,units,ops=setup(app,total=100)
+    station=rows(app,'SELECT station_id FROM operation_assignments ORDER BY operation_id')[0][0]
+    sign_in(c,'operator');c.get('/shop-floor?station='+str(station))
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/workspace.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,job=f'/tickets/{tid}',work='/work/'+units[0]['id'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

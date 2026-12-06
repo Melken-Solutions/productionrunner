@@ -9,8 +9,10 @@ from .shipment_targets import target_for
 from .work_tracking import open_sessions
 
 
-def travelers(conn, tenant, station):
-    tickets=conn.execute("SELECT t.*,p.priority AS hot_priority FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY p.priority IS NULL,p.priority,p.hot_since,CASE WHEN p.priority IS NOT NULL THEN t.id END,t.created_at DESC,t.id",(tenant,)).fetchall()
+def travelers(conn, tenant, station, ticket_id=None):
+    ticket_filter=" AND t.id=?" if ticket_id is not None else ""
+    ticket_args=(tenant,ticket_id) if ticket_id is not None else (tenant,)
+    tickets=conn.execute(f"SELECT t.*,p.priority AS hot_priority FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? {ticket_filter} AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY p.priority IS NULL,p.priority,p.hot_since,CASE WHEN p.priority IS NOT NULL THEN t.id END,t.created_at DESC,t.id",ticket_args).fetchall()
     from .production_calendar import ordered
     tickets=ordered(conn,tenant,tickets)
     operations=defaultdict(list)

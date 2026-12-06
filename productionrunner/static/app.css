@@ -32,3 +32,11 @@ tr.closed-job>td{background:#e8edf0;color:#425361}tr.closed-job .badge{backgroun
 
 /* Keep live replies scrollable under the application Content Security Policy. */
 .conversation-history { max-height: 45vh; overflow: auto; overflow-anchor: none; }
+
+.job-workspace .job-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(100px,1fr)); gap: 16px; }
+.job-workspace .job-metrics strong { display: block; font-size: 1.7rem; }
+.job-workspace .job-metrics span { display: block; }
+.job-workspace .job-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; }
+.job-workspace .job-links a { display: inline-flex; align-items: center; min-height: 48px; }
+.job-workspace [data-job-next-action] { min-height: 56px; display: inline-flex; align-items: center; }
+@media(max-width:700px) { .job-workspace .heading { flex-direction: column; align-items: stretch; } .job-workspace .job-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
