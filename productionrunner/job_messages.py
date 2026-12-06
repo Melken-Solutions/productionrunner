@@ -55,7 +55,7 @@ def register(app,db,roles_required,now):
         return row
 
     def seen(thread,last):
-        db().execute('INSERT INTO job_message_reads(tenant_id,ticket_id,thread_id,user_id,last_message_id) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,thread_id,user_id) DO UPDATE SET last_message_id=excluded.last_message_id',(g.tenant['id'],thread['ticket_id'],thread['id'],g.user['id'],last))
+        db().execute('INSERT INTO job_message_reads(tenant_id,ticket_id,thread_id,user_id,last_message_id) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,thread_id,user_id) DO UPDATE SET last_message_id=CASE WHEN excluded.last_message_id>job_message_reads.last_message_id THEN excluded.last_message_id ELSE job_message_reads.last_message_id END',(g.tenant['id'],thread['ticket_id'],thread['id'],g.user['id'],last))
 
     @app.get('/messages')
     @roles_required(*ROLES)
@@ -109,7 +109,41 @@ def register(app,db,roles_required,now):
                 message=db().execute('INSERT INTO job_messages(tenant_id,ticket_id,thread_id,actor_id,body,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],ticket_id,thread_id,g.user['id'],body,now()))
                 seen(dict(id=thread_id,ticket_id=ticket_id),message.lastrowid)
             return redirect(url_for('job_conversation',thread_id=thread_id))
-        return render_template('new_job_message.html',ticket=job,snippets=available(db(),g.tenant['id'],usage),stations=stations,unit=unit,selected_station=picked)
+        from .message_snippets import suggested
+        choices=available(db(),g.tenant['id'],usage)
+        from .job_plan import current
+        plan=current(db(),g.tenant['id'],ticket_id)
+        packing=request.args.get('context')=='packing' or bool(plan and picked and any(str(plan['data'].get(stage,{}).get('station_id'))==picked for stage in ('packing','shipping')))
+        related=[r for r in inbox() if r['ticket_id']==ticket_id and r['status']!='resolved']
+        return render_template('new_job_message.html',ticket=job,snippets=choices,suggestions=suggested(choices,usage,packing),related=related,stations=stations,unit=unit,selected_station=picked)
+
+    def accessible_thread(thread_id):
+        thread=db().execute('SELECT * FROM job_threads WHERE tenant_id=? AND id=?',(g.tenant['id'],thread_id)).fetchone()
+        if not thread:abort(404,'Conversation unavailable.')
+        if not {'admin','planner'} & set(g.roles) and not any(r['id']==thread_id for r in inbox()):abort(403,'Conversation unavailable for this station.')
+        return thread
+
+    @app.get('/messages/<int:thread_id>/activity')
+    @roles_required(*ROLES)
+    def message_activity(thread_id):
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            thread=accessible_thread(thread_id)
+            messages=db().execute('SELECT m.*,u.username FROM job_messages m JOIN users u ON u.id=m.actor_id WHERE m.tenant_id=? AND m.thread_id=? ORDER BY m.id',(g.tenant['id'],thread_id)).fetchall()
+            owner=db().execute('SELECT username FROM users WHERE id=?',(thread['owner_id'],)).fetchone() if thread['owner_id'] else None
+            result=dict(version=thread['version'],latest=messages[-1]['id'] if messages else 0,status=thread['status'],owner=owner['username'] if owner else 'Unassigned',html=render_template('message_history.html',messages=messages))
+        response=jsonify(result);response.headers['Cache-Control']='no-store';return response
+
+    @app.post('/messages/<int:thread_id>/read')
+    @roles_required(*ROLES)
+    def message_read(thread_id):
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            thread=accessible_thread(thread_id)
+            last=request.form.get('last','')
+            if not str(last).isdigit() or not db().execute('SELECT 1 FROM job_messages WHERE tenant_id=? AND thread_id=? AND id=?',(g.tenant['id'],thread_id,int(last))).fetchone():abort(400,'Unknown message.')
+            seen(thread,int(last))
+        return '',204
 
     @app.route('/messages/<int:thread_id>',methods=['GET','POST'])
     @roles_required(*ROLES)

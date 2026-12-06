@@ -7,6 +7,7 @@ from .intake import actor
 CATEGORIES=['Drawing question','DXF issue','Material issue','Quality concern','Quantity mismatch','Help needed','Ready for planner review','Other']
 # Stable keys identify complete messages, not user-editable text posted by clients.
 _BUILTINS=[
+ ('need-labels','Need shipping labels','The job is ready for packing or shipping, but the required labels are not available. Please provide the label packet.','Help needed','request'),
  ('job-ready','Job ready at your station','A job is ready for your station. Please review the traveler and its current priority.','Help needed','reply'),
  ('status-update','Please send a status update','Please send an update on the work at your station.','Help needed','reply'),
  ('labels-ready','Shipping labels ready','The shipping documents are available. Please open the shipment and use the current label packet.','Help needed','reply'),
@@ -74,3 +75,10 @@ def register(app,db,roles_required,now):
                 db().execute("INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,'message_snippet_changed',?,?,?)",(g.tenant['id'],g.user['id'],'user:'+str(g.user['id']),detail,now()))
             return redirect(url_for('message_snippets_admin'))
         return render_template('message_snippets_admin.html',snippets=db().execute('SELECT * FROM message_snippets WHERE tenant_id=? ORDER BY active DESC,title',(g.tenant['id'],)).fetchall(),builtins=BUILTINS,categories=CATEGORIES)
+
+
+def suggested(choices,usage,packing=False):
+    keys=('need-labels','quantity-mismatch','quality-review') if packing else ('drawing-mismatch','material-missing','need-help')
+    if usage=='reply':keys=('labels-ready','status-update','contact-me') if packing else ('job-ready','status-update','updated-drawing')
+    by_key={s['key']:s for s in choices}
+    return [by_key['builtin:'+key] for key in keys if 'builtin:'+key in by_key]

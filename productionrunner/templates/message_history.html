@@ -1,0 +1,1 @@
+{% for m in messages %}<article class="card"><strong>{{ m.username }}</strong><p class="preserve">{{ m.body }}</p><small>{{ m.created_at[:16]|replace('T',' ') }} UTC</small></article>{% endfor %}

@@ -101,3 +101,42 @@ def test_sqlite_upgrade_keeps_conversation_history(app):
         for t in tables:assert db.execute('SELECT * FROM '+t).fetchall()==expected[t]
         with pytest.raises(sqlite3.IntegrityError):db.execute("UPDATE job_messages SET body='changed'")
     assert post(c,'/messages/new',station=str(plan['packing']['station_id']),snippet_id='builtin:status-update').status_code==302
+
+
+def test_live_activity_is_scoped_and_read_receipts_never_move_back(app):
+    c,op,stations=setup(app);choose(op,stations[0])
+    r=post(c,'/messages/new',station=str(stations[0]),snippet_id='builtin:status-update')
+    feed=r.location+'/activity';read=r.location+'/read'
+    data=op.get(feed).json
+    assert data['version']==1 and 'Please send an update' in data['html']
+    assert op.get('/messages/unread').json['count']==1  # fetching is not reading
+    first=data['latest']
+    assert post(op,read,last=str(first)).status_code==204
+    assert op.get('/messages/unread').json['count']==0
+    assert post(c,r.location,version='1',action='reply',snippet_id='builtin:contact-me').status_code==302
+    latest=op.get(feed).json
+    assert latest['version']==2 and latest['latest']>first
+    assert post(op,read,last=str(latest['latest'])).status_code==204
+    assert post(op,read,last=str(first)).status_code==204
+    assert op.get('/messages/unread').json['count']==0
+    assert post(op,read,last='99999').status_code==400
+    assert op.post(read,data={'last':str(first)}).status_code==400
+    choose(op,stations[1]);assert op.get(feed).status_code==403
+    assert post(op,read,last=str(first)).status_code==403
+    runner=app.test_cli_runner();runner.invoke(args=['add-tenant','beta','--name','Beta']);runner.invoke(args=['set-membership','planner','--tenant','beta','--roles','planner'])
+    sign_in(c,'planner',tenant='beta');assert c.get(feed).status_code==404
+
+
+def test_contextual_packing_choices_and_existing_job_threads(app):
+    from test_request_job_plan import setup as plan_setup,payload
+    from test_intake import receive,decision,convert
+    c,plan=plan_setup(app)
+    rid=receive(c,**payload(plan)).location.split('/')[-1];decision(app,c,rid)
+    tid=convert(app,c,rid).location.split('/')[-1]
+    r=post(c,'/messages/new',ticket_id=tid,snippet_id='builtin:job-ready')
+    op=app.test_client();sign_in(op,'operator');choose(op,plan['packing']['station_id'])
+    page=op.get(f'/tickets/{tid}/messages/new?context=packing')
+    assert b'data-snippet-choice="builtin:need-labels"' in page.data
+    assert b'Open conversations for this job (1)' in page.data
+    assert r.location.encode() in page.data
+    assert post(op,f'/tickets/{tid}/messages/new',snippet_id='builtin:need-labels').status_code==302
