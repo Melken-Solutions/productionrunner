@@ -1,6 +1,6 @@
 # ProductionRunner architecture
 
-Current overview updated December 5, 2026. The historical MVP notes below describe earlier stages and must not be used as the current deployment or capability specification.
+Current overview updated December 6, 2026. The historical MVP notes below describe earlier stages and must not be used as the current deployment or capability specification.
 
 ## Current application
 
@@ -12,7 +12,7 @@ Organizations own catalog revisions, versioned build plans, requests, job ticket
 
 - `job_progress.py` owns the shared current-quantity overview used by TV boards and the job-progress page. Its detailed operation breakdown is separate from the exclusive overview. `tv_progress.py` remains a compatibility import. Fulfillment totals remain in `fulfillment.progress`; historical report measures are not interchangeable with current work-in-progress counts.
 - HTTP handlers currently combine authorization, validation, transactions and rendering in feature modules. Extract services gradually while preserving tenant filters, version checks and audit writes.
-- Guided release currently coordinates guarded server requests in the browser. A resumable server-side release command is planned; it has not yet replaced that workflow.
+- Guided release uses one atomic server-side command with a signed review and an audit receipt for duplicate-submit recovery. Traditional endpoints share its approval, creation, ERP verification and release functions. Request and ticket readiness each have shared validation. No external network call occurs inside this release transaction.
 - PostgreSQL uses a shared transaction advisory lock to preserve the pilot's serialized-write behavior. Scoped locking requires concurrency tests before migration.
 - Messages, HOT alerts and connection checks currently poll independently. A unified event and notification service is planned, not implemented.
 
@@ -26,7 +26,7 @@ For local browser checks, install the CI-pinned Playwright package and Chromium,
 
 1. Establish a green baseline and keep real-header browser checks in CI.
 2. Extend the shared quantity snapshot to remaining queues and Today without confusing current-stage quantities with historical production/reporting measures. Compare outputs on stock fulfillment, split/merged travelers, scrap replacement, rework and partial departures.
-3. Move guided release into a resumable server-side command with idempotent retries. Preserve document approval, ERP clearance, actor attribution, version checks and the explicit release decision.
+3. Atomic guided release is implemented. Extend its real-browser and concurrency regression coverage as future workflow integrations are added.
 4. Extract shared readiness rules and progressively reuse forms, filters and touch checklists. Keep organization-specific policies explicit and versioned.
 5. Consolidate event notifications, then optimize batch reads and introduce scoped PostgreSQL locks under concurrency tests.
 

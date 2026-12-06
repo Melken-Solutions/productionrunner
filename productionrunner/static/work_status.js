@@ -2,6 +2,7 @@
  const bar=document.querySelector('[data-work-status]');if(!bar)return;
  const connection=bar.querySelector('[data-connection]'),save=bar.querySelector('[data-save-state]');let dirty=false,submitting=false,busy=false;
  function changed(e){if(e.target.closest('form[method="post"]')&&!e.target.closest('form[action$="logout"]')){dirty=true;save.textContent='Changes not saved';}}
+ document.addEventListener('productionrunner:saved',()=>{dirty=false;submitting=true;save.textContent='Action completed';});
  document.addEventListener('input',changed);document.addEventListener('change',changed);
  document.addEventListener('submit',e=>{if(e.target.method.toLowerCase()!=='post')return;queueMicrotask(()=>{if(e.defaultPrevented)return;submitting=true;save.textContent='Submitting — wait for confirmation before trying again.';});});
  window.addEventListener('beforeunload',e=>{if(dirty&&!submitting){e.preventDefault();e.returnValue='';}});

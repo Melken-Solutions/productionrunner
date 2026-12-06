@@ -128,6 +128,33 @@ def register(app,db,roles_required,now,lock_ticket,event):
             return redirect(url_for('erp_admin'))
         return render_template('erp_admin.html',cfg=cfg,sources=SOURCES)
 
+    def verify_job(ticket, form):
+        from .dispatch import released
+        ticket_id = ticket['id']
+        if released(db(),g.tenant['id'],ticket_id):abort(409,'Released ERP requirements are locked.')
+        data=job_details(db(),g.tenant['id'],ticket_id)
+        values=collect(form)['values']
+        if not data:
+            cfg=settings(db(),g.tenant['id'])
+            if form.get('config_version')!=str(cfg['version']):abort(409,'Settings changed; reload the checklist.')
+            p=next((p for p in cfg['paths'] if p['id']==form.get('erp_path') and p['active']),None)
+            if not p:abort(400,'Choose an active request path.')
+            req=db().execute('SELECT source FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
+            if p['source']!=(req['source'] if req else 'manual'):abort(400,'Choose a path matching the job request origin.')
+            data=dict(erp_name=cfg['name'],config_version=cfg['version'],path=p)
+        data['values']=values
+        missing=[v['label'] for k,v in data['path']['fields'].items() if v['required']!='optional' and not values.get(k)]
+        if missing:abort(400,'Complete required references: '+', '.join(missing))
+        if form.get('erp_confirm')!='yes' or set(form.getlist('erp_checks'))!={str(i) for i in range(len(data['path']['checks']))}:abort(400,'Confirm each ERP clearance check and the manual verification statement.')
+        why=form.get('reason','').strip()
+        if not 1<=len(why)<=500:abort(400,'Choose a verification reason.')
+        for key in ('verified','verified_by','verified_at'):data.pop(key,None)
+        data.update(item=dict(pn=ticket['pn'],revision=ticket['revision'],quantity=ticket['quantity']),reason=why)
+        event(ticket_id,'erp_verified',json.dumps(data))
+        db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id))
+
+    app.extensions.setdefault('release_actions', {})['erp'] = verify_job
+
     @app.route('/tickets/<ticket_id>/erp',methods=['GET','POST'])
     @roles_required('planner','admin')
     def erp_review(ticket_id):
@@ -138,27 +165,7 @@ def register(app,db,roles_required,now,lock_ticket,event):
         if request.method=='POST':
             with db():
                 ticket=lock_ticket(ticket_id);actor(db(),g.tenant['id'],g.user['id'])
-                if released(db(),g.tenant['id'],ticket_id):abort(409,'Released ERP requirements are locked.')
-                data=job_details(db(),g.tenant['id'],ticket_id)
-                values=collect(request.form)['values']
-                if not data:
-                    cfg=settings(db(),g.tenant['id'])
-                    if request.form.get('config_version')!=str(cfg['version']):abort(409,'Settings changed; reload the checklist.')
-                    p=next((p for p in cfg['paths'] if p['id']==request.form.get('erp_path') and p['active']),None)
-                    if not p:abort(400,'Choose an active request path.')
-                    req=db().execute('SELECT source FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
-                    if p['source']!=(req['source'] if req else 'manual'):abort(400,'Choose a path matching the job request origin.')
-                    data=dict(erp_name=cfg['name'],config_version=cfg['version'],path=p)
-                data['values']=values
-                missing=[v['label'] for k,v in data['path']['fields'].items() if v['required']!='optional' and not values.get(k)]
-                if missing:abort(400,'Complete required references: '+', '.join(missing))
-                if request.form.get('erp_confirm')!='yes' or set(request.form.getlist('erp_checks'))!={str(i) for i in range(len(data['path']['checks']))}:abort(400,'Confirm each ERP clearance check and the manual verification statement.')
-                why=request.form.get('reason','').strip()
-                if not 1<=len(why)<=500:abort(400,'Choose a verification reason.')
-                for key in ('verified','verified_by','verified_at'):data.pop(key,None)
-                data.update(item=dict(pn=ticket['pn'],revision=ticket['revision'],quantity=ticket['quantity']),reason=why)
-                event(ticket_id,'erp_verified',json.dumps(data))
-                db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id))
+                verify_job(ticket, request.form)
             return redirect(url_for('erp_review',ticket_id=ticket_id))
         origin=db().execute('SELECT id,source FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
         cfg=dict(cfg,paths=[p for p in cfg['paths'] if p['source']==(origin['source'] if origin else 'manual')])

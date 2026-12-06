@@ -1,0 +1,1 @@
+{% if issues %}<section class="card alert"><h2>Complete these before release</h2><ul>{% for issue in issues %}<li><strong>{{ issue.label }}:</strong> {{ issue.message }} <a href="{{ issue.url }}">Correct this</a></li>{% endfor %}</ul></section>{% else %}<p class="badge">Ready to release</p>{% endif %}

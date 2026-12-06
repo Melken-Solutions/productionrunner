@@ -54,10 +54,11 @@ def evidence(conn,tenant,tid,key,event,unit=None,passing=True):
     event(tid,'job_plan_check_recorded',json.dumps(dict(plan_id=p['id'],step=key,unit_id=unit,criteria=step['criteria'],evidence=value,passing=passing,station=step.get('station_name'))))
 
 
-def release_check(conn,tenant,ticket,event):
+def release_check(conn,tenant,ticket,event,form=None):
+    form = request.form if form is None else form
     p=current(conn,tenant,ticket['id'])
     if not p:abort(409,'Complete the Job Plan before releasing production.')
-    if request.form.get('plan_review')!='yes':abort(400,'Confirm the complete Job Plan, document revisions and material before release.')
+    if form.get('plan_review')!='yes':abort(400,'Confirm the complete Job Plan, document revisions and material before release.')
     for stage in STAGES:
         station=conn.execute('SELECT * FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,p['data'][stage]['station_id'])).fetchone()
         if not station or station['name']!=p['data'][stage]['station_name']:abort(409,'A final-stage station changed. Save and review the Job Plan again.')

@@ -82,7 +82,7 @@ def register_intake(app, db, roles_required, now):
     from .repeat_jobs import register as register_repeat
     register_repeat(app, db, roles_required, now)
     from .release_flow import register as register_release_flow
-    register_release_flow(app, db, roles_required)
+    register_release_flow(app, db, roles_required, now)
     @app.context_processor
     def intake_context():
         return dict(request_delivery_schedule=lambda rid:delivery_schedule.request_schedule(db(),g.tenant["id"],rid), request_job_plan=lambda rid:request_plan.get(db(),g.tenant["id"],rid), request_outside=lambda rid:get_plan(db(),g.tenant['id'],rid), request_for_ticket=lambda ticket: db().execute('SELECT * FROM intake_requests WHERE tenant_id=? AND ticket_id=?', (g.tenant['id'], ticket['id'])).fetchone())
@@ -244,6 +244,24 @@ def register_intake(app, db, roles_required, now):
             log(db(),g.tenant['id'],g.user['id'],rid,'documents_uploaded',dict(uploaded,approval_invalidated=row['status']=='approved'),now())
         return redirect(url_for('intake_detail',rid=rid))
 
+    def approve_request(row, form, why):
+        rid = row['id']
+        if row['status'] == 'approved':
+            abort(409, 'Request already approved.')
+        from .release_readiness import assess, require_ready
+        readiness = assess(db(),g.tenant['id'],row,stage='approval',require_plan=False)
+        require_ready(readiness)
+        docs = readiness['docs']
+        if form.get('confirm') != 'yes':
+            abort(400, 'Confirm you reviewed the production documents.')
+        part, dxf = docs['part'], docs['dxf']
+        if part['drawing_url'] and form.get('external_ack') != 'yes':
+            abort(400, 'Acknowledge that an externally hosted drawing can change.')
+        db().execute("UPDATE intake_requests SET status='approved',part_id=?,approved_by=?,approved_at=?,version=version+1 WHERE tenant_id=? AND id=?", (part['id'], g.user['id'], now(), g.tenant['id'], rid))
+        log(db(), g.tenant['id'], g.user['id'], rid, 'documents_approved', dict(reason=why, part_id=part['id'], pdf_sha256=part['sha256'], drawing_url=part['drawing_url'], dxf_sha256=dxf['sha256'] if dxf else None, request_version=row['version']), now())
+
+    app.extensions.setdefault('release_actions', {})['approve'] = approve_request
+
     @app.post('/requests/<rid>/decision')
     @roles_required('planner', 'admin')
     def intake_decision(rid):
@@ -256,31 +274,7 @@ def register_intake(app, db, roles_required, now):
             if row['status'] in {'ticketed', 'cancelled'} or str(row['version']) != request.form.get('version'):
                 abort(409, 'Request changed or cannot be decided. Reload it.')
             if action == 'approve':
-                if not row['requester'] or not row['destination']:
-                    abort(409,'Edit the request to enter the customer and destination before approval.')
-                outside_review=get_plan(db(),g.tenant['id'],rid)
-                if outside_review and not outside_review['due_date']:
-                    abort(409,'Enter a new outside processing return date before approval.')
-                if row['status'] == 'approved':
-                    abort(409, 'Request already approved.')
-                from .materials import validate_request as validate_material
-                validate_material(db(),g.tenant['id'],rid)
-                from .vendors import validate_request as validate_vendor
-                validate_vendor(db(),g.tenant['id'],rid)
-                request_plan.validate(db(),g.tenant['id'],rid)
-                custom_fields.validate(db(),g.tenant['id'],rid)
-                delivery_schedule.validate_request(db(),g.tenant['id'],row)
-                erp.validate(db(),g.tenant['id'],row)
-                docs = document_state(db(), g.tenant['id'], row)
-                if not docs['ready']:
-                    abort(409, 'Upload the required matching production documents before approval.')
-                if request.form.get('confirm') != 'yes':
-                    abort(400, 'Confirm you reviewed the production documents.')
-                part, dxf = docs['part'], docs['dxf']
-                if part['drawing_url'] and request.form.get('external_ack') != 'yes':
-                    abort(400, 'Acknowledge that an externally hosted drawing can change.')
-                db().execute("UPDATE intake_requests SET status='approved',part_id=?,approved_by=?,approved_at=?,version=version+1 WHERE tenant_id=? AND id=?", (part['id'], g.user['id'], now(), g.tenant['id'], rid))
-                log(db(), g.tenant['id'], g.user['id'], rid, 'documents_approved', dict(reason=why, part_id=part['id'], pdf_sha256=part['sha256'], drawing_url=part['drawing_url'], dxf_sha256=dxf['sha256'] if dxf else None, request_version=row['version']), now())
+                approve_request(row, request.form, why)
             elif action == 'reopen':
                 if row['status'] != 'approved':
                     abort(409, 'Only approved requests can be reopened.')

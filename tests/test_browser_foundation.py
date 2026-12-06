@@ -21,3 +21,21 @@ def test_live_conversation_and_admin_navigation_under_csp(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_atomic_release_recovers_lost_response_and_works_without_javascript(app):
+    from test_request_job_plan import setup,payload
+    from test_intake import receive
+    from test_workflow import rows
+    c,plan=setup(app)
+    ids=[receive(c,**payload(plan)).location.split('/')[-1] for _ in range(2)]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/release.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,reviews=[f'/requests/{rid}/release-review' for rid in ids])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        assert len(rows(app,'SELECT * FROM tickets'))==2
+        assert len(rows(app,"SELECT * FROM events WHERE action='ticket_released'"))==2
+        assert all(r[0]==1 for r in rows(app,'SELECT released FROM ticket_dispatch'))
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

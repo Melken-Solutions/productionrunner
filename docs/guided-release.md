@@ -1,16 +1,16 @@
-# Guided release and reusable plans
+# One review and atomic release
 
-From New production request or Edit request, choose **Save draft** for unfinished work or **Save & continue to release**. The saved request also offers **Release to floor / save reusable template** for planners.
+From New production request or Edit request, choose **Save draft** for unfinished work or **Save & continue to release**. A saved request offers **Review & release to floor**. Both saved-request details and release review use the same readiness checks and correction links. The unreleased Job Plan and its release action also share the ticket-readiness checks.
 
-The release page presents the drawing package, ordered Job Plan, material, ERP references and configured manual clearance checks together. Select lot, batch or serial tracking. Staged deliveries require lots or serial units. Enter serial numbers when using serial tracking.
+Review the drawing package, ordered Job Plan, material, ERP references and configured clearance checks. Choose batch, lots or serial tracking. Staged deliveries require lots or serial units; lots require an explicit run quantity. Select the confirmation and tap **Approve & release to floor** once.
 
-Select **Save this plan as a reusable template** to publish approved manufacturing defaults for this PN and revision. A checkbox on the initial request carries this choice into release review. Quantity, order dates and ERP references are not part of the template. Existing templates receive a new revision; old jobs keep their own snapshots. The separate template action on approved request details is also expanded and visible.
+The server records document approval, creates the JobRunner and travelers, records the ERP checks you explicitly confirmed, and releases to the floor in one database transaction. If any step fails, all changes from that submission roll back. An already approved request retains that earlier approval if a later submission fails. Earlier independent actions are never undone by this command.
 
-One explicit confirmation authorizes the listed checks and release. JavaScript then invokes the existing guarded server actions in order. Each action retains its own role checks, tenant scope, version checks and audit evidence. ERP verification is manual; this does not submit to SAP. Production inspection and operator checks still happen during execution.
+A signed review is bound to the planner, organization, request and referenced settings/documents. Changed requirements stop stale submissions. Reviews expire after one hour; reopen the review if it expires. A successful submission records a receipt in the existing request audit history. Retrying the same review and tracking choices during its validity returns the existing job without duplicate travelers, release events, ERP checkpoints or HOT alerts. Different choices after successful release are rejected; use the existing job's controlled correction process.
 
-This sequence is not a single transaction. If a later action fails or connectivity is lost, earlier saved actions remain. The page stops and links to the request or created JobRunner. Open it to check actual status before continuing; do not assume release succeeded or submit a duplicate. A template may have been published even if a later release action fails. JavaScript is required for the guided path; individual actions remain available.
+If the connection fails, retry the unchanged submission or open the saved request to see its current job. A missing response is not proof of failure. The form also works without JavaScript. Previously created unreleased tickets retain their existing Job Plan/release flow; this command does not adopt or overwrite them.
 
-The release page identifies incomplete requirements before submission. Server-side checks run again when approving and releasing. Changed request versions, workflow settings, template revisions and ERP policy snapshots stop stale guided actions.
+ERP verification is manual: this does not submit confirmations to SAP or another ERP. Production checks and inspection still occur during execution. Build templates are created and maintained in **Parts & drawings**, not during release.
 
 ## Scheduled production start
 

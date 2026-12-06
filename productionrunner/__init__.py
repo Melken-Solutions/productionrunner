@@ -333,21 +333,11 @@ def create_app(config=None):
         ticket_or_404(code)
         return redirect(url_for('ticket_detail', ticket_id=code))
 
-    @app.route('/tickets/new', methods=['GET', 'POST'])
-    @roles_required('planner')
-    def new_ticket():
-        request_id = (request.args if request.method == 'GET' else request.form).get('request_id', '')
-        if not request_id:
-            if request.method == 'GET':
-                return redirect(url_for('intake_new'))
-            abort(409, 'Start with an approved production request before creating a JobRunner ticket.')
+    def create_job(request_id, form):
         intake_entry = approved_request(db(), g.tenant['id'], request_id)
-        if request.method == 'GET':
-            parts = db().execute(f'SELECT {FIELDS} FROM part_revisions WHERE tenant_id=? AND id NOT IN (SELECT part_id FROM part_catalog_controls WHERE archived=1) ORDER BY pn,revision', (g.tenant['id'],)).fetchall()
-            return render_template('new.html', parts=parts, intake_entry=intake_entry, workflow=workflow_settings(db(), g.tenant['id']))
-        pn = request.form.get('pn', '').strip()
-        revision = request.form.get('revision', '').strip()
-        part_id = intake_entry['part_id'] if intake_entry else request.form.get('part_revision_id', '')
+        pn = form.get('pn', '').strip()
+        revision = form.get('revision', '').strip()
+        part_id = intake_entry['part_id'] if intake_entry else form.get('part_revision_id', '')
         part = find_part(db(), g.tenant['id'], part_id) if part_id else matching_part(db(), g.tenant['id'], pn, revision)
         if part:
             pn, revision = part['pn'], part['revision']
@@ -356,17 +346,17 @@ def create_app(config=None):
         if not revision or len(revision) > 40:
             abort(400, 'A revision of up to 40 characters is required.')
         try:
-            quantity = intake_entry['quantity'] if intake_entry else int(request.form.get('quantity', ''))
+            quantity = intake_entry['quantity'] if intake_entry else int(form.get('quantity', ''))
         except ValueError:
             abort(400, 'Quantity must be an integer.')
         if not 1 <= quantity <= 10000:
             abort(400, 'Quantity must be between 1 and 10000.')
-        tracking = request.form.get('tracking', 'batch')
+        tracking = form.get('tracking', 'batch')
         from .delivery_schedule import request_schedule
         staged=request_schedule(db(),g.tenant['id'],request_id)['mode']=='staged'
         lot_mode=tracking=='lot'
         if lot_mode:tracking='batch'
-        serials = [line.strip() for line in request.form.get('serials', '').splitlines() if line.strip()]
+        serials = [line.strip() for line in form.get('serials', '').splitlines() if line.strip()]
         if tracking not in {'batch', 'serial'}:
             abort(400, 'Unknown tracking mode.')
         if tracking == 'batch' and serials:
@@ -380,55 +370,72 @@ def create_app(config=None):
         if overlap:lot_mode=True
         if staged and tracking=='batch' and not lot_mode:
             abort(400,'Staged deliveries require production lots or independent serial units.')
-        instructions = intake_entry['description'] if initial_plan else request.form.get('instructions', '').strip()
-        route = [line.strip() for line in request.form.get('route', '').splitlines() if line.strip()]
+        instructions = intake_entry['description'] if initial_plan else form.get('instructions', '').strip()
+        route = [line.strip() for line in form.get('route', '').splitlines() if line.strip()]
         if initial_plan:
             route = request_plan.route(initial_plan)
         if not instructions or len(instructions) > 4000 or not 1 <= len(route) <= 20 or any(len(line) > 500 for line in route):
             abort(400, 'Provide work instructions and 1–20 routing steps, at most 500 characters per step.')
+        intake_actor(db(), g.tenant['id'], g.user['id'], ('planner',))
+        workflow = validate_workflow(db(), g.tenant['id'], form.get('workflow_version'), intake_entry)
+        if intake_entry:
+            if form.get('request_version') != str(intake_entry['version']):
+                abort(409, 'Request changed. Reopen the approved request.')
+            intake_entry = approved_request(db(), g.tenant['id'], request_id, str(intake_entry['version']))
+        stamp = now()
+        ticket_id = next_ticket_id(db(), stamp)
+        db().execute('INSERT INTO tickets(id,tenant_id,pn,revision,quantity,tracking,serials,instructions,state,created_by,created_at,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)',
+                     (ticket_id, g.tenant['id'], pn, revision, quantity, tracking, json.dumps(serials), instructions, 'ready', g.user['id'], stamp))
+        db().execute('INSERT INTO ticket_dispatch VALUES(?,?,0)', (g.tenant['id'], ticket_id))
+        snapshot_workflow(db(), g.tenant['id'], ticket_id, g.user['id'], workflow, now(), event)
+        for sequence, line in enumerate(route, 1):
+            name, _, detail = line.partition('|')
+            if not name.strip():
+                abort(400, 'Each operation needs a name.')
+            db().execute('INSERT INTO operations(tenant_id,ticket_id,sequence,name,instructions) VALUES(?,?,?,?,?)',
+                         (g.tenant['id'], ticket_id, sequence, name.strip(), detail.strip() or instructions))
+        from .request_outside import apply as apply_requested_outside
+        apply_requested_outside(db(),g.tenant['id'],request_id,ticket_id,request_plan.outside_sequence(initial_plan,form.get('outside_sequence')),event)
+        from .dispatch import assign_named_stations
+        if not initial_plan:
+            assign_named_stations(db(),g.tenant['id'],ticket_id,event)
+        request_plan.apply(db(),g.tenant['id'],request_id,ticket_id,g.user['id'],stamp,event)
+        from .materials import snapshot as snapshot_material
+        snapshot_material(db(),g.tenant['id'],request_id,ticket_id,event)
+        if lot_mode:
+            from .lots import initialize
+            try:lot_size=quantity if overlap else int(form.get('lot_size',''))
+            except ValueError:abort(400,'Choose the pieces per production lot. No automatic lot size is applied.')
+            initialize(db(),g.tenant['id'],ticket_id,quantity,lot_size)
+            event(ticket_id,'production_lots_enabled',json.dumps(dict(quantity=quantity,lot_size=lot_size)))
+        if tracking == 'serial':
+            create_units(db(), g.tenant['id'], ticket_id, serials)
+        if part:
+            db().execute('INSERT INTO ticket_drawings VALUES(?,?,?)', (g.tenant['id'], ticket_id, part['id']))
+            event(ticket_id, 'drawing_attached', f"{pn} rev {revision}; {part['id']}")
+        event(ticket_id, 'ticket_created', f'{pn} rev {revision}; quantity {quantity}; {tracking}')
+        if intake_entry:
+            link_ticket(db(), g.tenant['id'], g.user['id'], intake_entry, ticket_id, now())
+            event(ticket_id, 'request_linked', json.dumps(dict(request_id=request_id, source=intake_entry['source'], source_reference=intake_entry['source_reference'], requester=intake_entry['requester'], destination=intake_entry['destination'], required_date=intake_entry['required_date'], document_approver_id=intake_entry['approved_by'])))
+        return ticket_id
+
+    app.extensions.setdefault('release_actions', {})['create'] = create_job
+
+    @app.route('/tickets/new', methods=['GET', 'POST'])
+    @roles_required('planner')
+    def new_ticket():
+        request_id = (request.args if request.method == 'GET' else request.form).get('request_id', '')
+        if not request_id:
+            if request.method == 'GET':
+                return redirect(url_for('intake_new'))
+            abort(409, 'Start with an approved production request before creating a JobRunner ticket.')
+        intake_entry = approved_request(db(), g.tenant['id'], request_id)
+        if request.method == 'GET':
+            parts = db().execute(f'SELECT {FIELDS} FROM part_revisions WHERE tenant_id=? AND id NOT IN (SELECT part_id FROM part_catalog_controls WHERE archived=1) ORDER BY pn,revision', (g.tenant['id'],)).fetchall()
+            return render_template('new.html', parts=parts, intake_entry=intake_entry, workflow=workflow_settings(db(), g.tenant['id']))
         with db():
             db().execute('BEGIN IMMEDIATE')
-            intake_actor(db(), g.tenant['id'], g.user['id'], ('planner',))
-            workflow = validate_workflow(db(), g.tenant['id'], request.form.get('workflow_version'), intake_entry)
-            if intake_entry:
-                if request.form.get('request_version') != str(intake_entry['version']):
-                    abort(409, 'Request changed. Reopen the approved request.')
-                intake_entry = approved_request(db(), g.tenant['id'], request_id, str(intake_entry['version']))
-            stamp = now()
-            ticket_id = next_ticket_id(db(), stamp)
-            db().execute('INSERT INTO tickets(id,tenant_id,pn,revision,quantity,tracking,serials,instructions,state,created_by,created_at,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)',
-                         (ticket_id, g.tenant['id'], pn, revision, quantity, tracking, json.dumps(serials), instructions, 'ready', g.user['id'], stamp))
-            db().execute('INSERT INTO ticket_dispatch VALUES(?,?,0)', (g.tenant['id'], ticket_id))
-            snapshot_workflow(db(), g.tenant['id'], ticket_id, g.user['id'], workflow, now(), event)
-            for sequence, line in enumerate(route, 1):
-                name, _, detail = line.partition('|')
-                if not name.strip():
-                    abort(400, 'Each operation needs a name.')
-                db().execute('INSERT INTO operations(tenant_id,ticket_id,sequence,name,instructions) VALUES(?,?,?,?,?)',
-                             (g.tenant['id'], ticket_id, sequence, name.strip(), detail.strip() or instructions))
-            from .request_outside import apply as apply_requested_outside
-            apply_requested_outside(db(),g.tenant['id'],request_id,ticket_id,request_plan.outside_sequence(initial_plan,request.form.get('outside_sequence')),event)
-            from .dispatch import assign_named_stations
-            if not initial_plan:
-                assign_named_stations(db(),g.tenant['id'],ticket_id,event)
-            request_plan.apply(db(),g.tenant['id'],request_id,ticket_id,g.user['id'],stamp,event)
-            from .materials import snapshot as snapshot_material
-            snapshot_material(db(),g.tenant['id'],request_id,ticket_id,event)
-            if lot_mode:
-                from .lots import initialize
-                try:lot_size=quantity if overlap else int(request.form.get('lot_size',''))
-                except ValueError:abort(400,'Choose the pieces per production lot. No automatic lot size is applied.')
-                initialize(db(),g.tenant['id'],ticket_id,quantity,lot_size)
-                event(ticket_id,'production_lots_enabled',json.dumps(dict(quantity=quantity,lot_size=lot_size)))
-            if tracking == 'serial':
-                create_units(db(), g.tenant['id'], ticket_id, serials)
-            if part:
-                db().execute('INSERT INTO ticket_drawings VALUES(?,?,?)', (g.tenant['id'], ticket_id, part['id']))
-                event(ticket_id, 'drawing_attached', f"{pn} rev {revision}; {part['id']}")
-            event(ticket_id, 'ticket_created', f'{pn} rev {revision}; quantity {quantity}; {tracking}')
-            if intake_entry:
-                link_ticket(db(), g.tenant['id'], g.user['id'], intake_entry, ticket_id, now())
-                event(ticket_id, 'request_linked', json.dumps(dict(request_id=request_id, source=intake_entry['source'], source_reference=intake_entry['source_reference'], requester=intake_entry['requester'], destination=intake_entry['destination'], required_date=intake_entry['required_date'], document_approver_id=intake_entry['approved_by'])))
+            ticket_id = create_job(request_id, request.form)
         return redirect(url_for('ticket_detail', ticket_id=ticket_id))
 
     @app.get('/tickets/<ticket_id>')
