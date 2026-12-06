@@ -47,7 +47,7 @@ def test_message_claiming_and_readiness(app):
  assert post(c,thread,version='1',action='claim').status_code==403
  sign_in(c,'planner');assert post(c,thread,version='1',action='claim').status_code==302
  owner=rows(app,'SELECT owner_id FROM job_threads')[0][0];assert owner
- assert b'Handling this: planner' in c.get(thread).data
+ assert b'data-thread-owner>planner</span>' in c.get(thread).data
  admin=app.test_client();sign_in(admin,'admin')
  assert post(admin,thread,version='1',action='claim').status_code==409
  assert post(admin,thread,version='2',action='claim').status_code==409

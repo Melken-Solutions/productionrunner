@@ -51,7 +51,7 @@ def test_unassigned_pickup_and_actual_station_snapshot(app):
 def test_verification_choice_and_required_measurement_details(app):
     c,tid,code,ops=setup(app);assert act(app,c,code,'start').status_code==302
     page=c.get('/work/'+code).data
-    assert b'<select name="completed_quantity"' in page and b'name="verification_result"' in page
+    assert b'<input type="hidden" name="completed_quantity"' in page and b'name="verification_result"' in page
     for choice in ['','made_up','measurements','recorded','other']:
         assert finish(app,c,code,ops[0],verification_result=choice,plan_evidence='').status_code==400
     assert not rows(app,'SELECT * FROM completion_assignments')

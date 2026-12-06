@@ -12,6 +12,14 @@ def test_exclusive_580_piece_progress_and_station_scope(app):
     assert p['consistent'] and p['ordered']==580
     assert (p['shipped'],p['underway'],p['not_started'])==(50,100,430)
     assert p['held']==p['inspection']==p['accepted']==p['packed']==0
+    from productionrunner.job_progress import quantity_view
+    from productionrunner.database import connect
+    with connect(app.config['DATABASE']) as conn:
+        ticket=conn.execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(1,tid)).fetchone()
+        assert quantity_view(conn,1,ticket)['summary']==p
+    page=c.get(f'/tickets/{tid}/progress')
+    assert b'data-progress="underway">100</strong>' in page.data
+
     assert c.get('/tv/data').json['rows'][0]['activity']=='waiting' # no open timing session
     station=rows(app,'SELECT station_id FROM operation_assignments ORDER BY operation_id')[0][0]
     feed=c.get('/tv/data?station='+str(station)).json

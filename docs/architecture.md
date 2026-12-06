@@ -1,4 +1,44 @@
-# Product and software architecture — provisional MVP
+# ProductionRunner architecture
+
+Current overview updated December 5, 2026. The historical MVP notes below describe earlier stages and must not be used as the current deployment or capability specification.
+
+## Current application
+
+ProductionRunner is a server-rendered Flask application with progressive JavaScript enhancements for planning, station work, inspection, fulfillment, reporting, notifications and TV displays. Render hosts staging; Supabase provides PostgreSQL and private file storage. SQLite remains available for local evaluation and tests. The browser never receives database credentials.
+
+Organizations own catalog revisions, versioned build plans, requests, job tickets, station assignments, travelers, production and shipment records. A request captures demand; a released job snapshots the plan. Build templates belong to the part catalog. Inventory fulfillment, partial production, outside processing, rework and organization inspection policies are supported workflows; a manufacturing acceptance is distinct from physical departure.
+
+## Refactoring boundaries
+
+- `job_progress.py` owns the shared current-quantity overview used by TV boards and the job-progress page. Its detailed operation breakdown is separate from the exclusive overview. `tv_progress.py` remains a compatibility import. Fulfillment totals remain in `fulfillment.progress`; historical report measures are not interchangeable with current work-in-progress counts.
+- HTTP handlers currently combine authorization, validation, transactions and rendering in feature modules. Extract services gradually while preserving tenant filters, version checks and audit writes.
+- Guided release currently coordinates guarded server requests in the browser. A resumable server-side release command is planned; it has not yet replaced that workflow.
+- PostgreSQL uses a shared transaction advisory lock to preserve the pilot's serialized-write behavior. Scoped locking requires concurrency tests before migration.
+- Messages, HOT alerts and connection checks currently poll independently. A unified event and notification service is planned, not implemented.
+
+## Verification
+
+CI runs the SQLite suite on Python 3.12 and 3.14, representative production/fulfillment workflows against disposable PostgreSQL, and a real HTTP Chromium check for admin TV navigation and live messages under the application's Content Security Policy. PostgreSQL test fixtures drop only a local database schema and explicitly require a database name ending in `_test`.
+
+For local browser checks, install the CI-pinned Playwright package and Chromium, then run `PR_BROWSER_TESTS=1 python -m pytest tests/test_browser_foundation.py`. `PR_BROWSER_EXECUTABLE` can select an installed Chrome binary; `NODE_PATH` can point to an existing Playwright installation. These browser checks use disposable users and data, never staging credentials.
+
+## Next refactoring slices
+
+1. Establish a green baseline and keep real-header browser checks in CI.
+2. Extend the shared quantity snapshot to remaining queues and Today without confusing current-stage quantities with historical production/reporting measures. Compare outputs on stock fulfillment, split/merged travelers, scrap replacement, rework and partial departures.
+3. Move guided release into a resumable server-side command with idempotent retries. Preserve document approval, ERP clearance, actor attribution, version checks and the explicit release decision.
+4. Extract shared readiness rules and progressively reuse forms, filters and touch checklists. Keep organization-specific policies explicit and versioned.
+5. Consolidate event notifications, then optimize batch reads and introduce scoped PostgreSQL locks under concurrency tests.
+
+Refactor incrementally on the feature branch. Do not rewrite historical audit records or merge without review. The operator acceptance goal is routine work without typing; the planner goal is a repeat-job flow under two minutes, to be measured with users rather than assumed from automated tests.
+
+## Historical notes
+
+The material below records implementation history. Statements about missing features, local-only deployment, fixed inspection policy and immutable part management may be superseded by current feature documentation and code.
+
+---
+
+# Historical MVP architecture (reference only)
 
 ## Product boundary
 

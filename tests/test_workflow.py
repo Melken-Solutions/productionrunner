@@ -2,11 +2,19 @@ import re
 import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import pytest
 from werkzeug.security import generate_password_hash
 
 from productionrunner import create_app
+
+
+@lru_cache(maxsize=1)
+def fixture_password_hash():
+    # Reuse only the disposable seed password hash; production hashing and
+    # credential-change tests continue to exercise the real password algorithm.
+    return generate_password_hash('test-password-123')
 
 
 @pytest.fixture
@@ -27,7 +35,7 @@ def app(tmp_path):
             conn.raw.execute("SELECT setval('productionrunner.tenants_id_seq',1,true)")
         for name, roles in [('planner', 'planner'), ('operator', 'operator,inspector'), ('inspector', 'inspector'), ('viewer', 'viewer'), ('admin', 'admin')]:
             user = conn.execute('INSERT INTO users(username,password_hash) VALUES(?,?)',
-                                (name, generate_password_hash('test-password-123')))
+                                (name, fixture_password_hash()))
             conn.execute('INSERT INTO memberships VALUES(1,?,?)', (user.lastrowid, roles))
     return app
 
@@ -127,13 +135,15 @@ def test_full_workflow_persists_and_prints(app):
     assert barcode.mimetype == 'image/svg+xml' and b'<svg' in barcode.data and path.split('/')[-1].encode() in barcode.data
     assert client.get('/scan', query_string={'code': '  ' + path.split('/')[-1] + '\r\n'}).location == path
     complete_route(app, client, path)
-    assert b'Another inspector must inspect' in client.get(path).data
+    assert b'Its inspection policy requires a different inspector.' in client.get(path).data
     denied = post(client, path + '/inspect', version='3', result='pass', notes='Self inspection')
     assert denied.status_code == 403
     sign_in(client, 'inspector')
     assert post(client, path + '/inspect', version='3', result='pass', notes='Measured 10.02 mm; within tolerance').status_code == 302
     assert rows(app, 'SELECT state FROM tickets')[0]['state'] == 'accepted'
-    assert len(rows(app, 'SELECT * FROM events')) == 7  # Includes drawing attachment and request linkage.
+    assert [r['action'] for r in rows(app, 'SELECT action FROM events ORDER BY id')] == [
+        'drawing_attached', 'ticket_created', 'request_linked', 'traveler_requested',
+        'operation_completed', 'operation_completed', 'inspection_accountability_recorded', 'inspection_pass']
     reopened = create_app({'TESTING': True, 'SECRET_KEY': 'test-only', 'DATABASE': app.config['DATABASE']})
     new_client = reopened.test_client()
     sign_in(new_client, 'viewer')

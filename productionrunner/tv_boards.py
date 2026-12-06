@@ -142,7 +142,7 @@ def register_tv(app,db,roles_required,now):
             from datetime import datetime,timezone
             today=datetime.now(timezone.utc).date().isoformat()
             summary=dict(jobs=len({r['ticket_id'] for r in rows}),hot=len({r['ticket_id'] for r in rows if r['hot'] is not None}),held=len({r['ticket_id'] for r in rows if r.get('held')}),due=0,shipping=0)
-            from .tv_progress import quantities,load
+            from .job_progress import quantities,load
             from .work_tracking import open_sessions
             sessions=open_sessions(db(),g.tenant['id']);job_quantities={};references={}
             progress_data=load(db(),g.tenant['id'],{r['ticket_id'] for r in rows})

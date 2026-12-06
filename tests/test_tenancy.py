@@ -36,7 +36,9 @@ def test_each_tenant_completes_batch(two_tenants, tenant, prefix):
     sign_in(client, prefix + 'inspector', tenant)
     assert post(client, path + '/inspect', version='3', result='pass', notes='Within tolerance').status_code == 302
     assert rows(app, 'SELECT state FROM tickets')[0]['state'] == 'accepted'
-    assert len(rows(app, 'SELECT * FROM events')) == 7  # Includes drawing attachment and request linkage.
+    assert [r['action'] for r in rows(app, 'SELECT action FROM events ORDER BY id')] == [
+        'drawing_attached', 'ticket_created', 'request_linked', 'traveler_requested',
+        'operation_completed', 'operation_completed', 'inspection_accountability_recorded', 'inspection_pass']
     assert not rows(app, 'PRAGMA foreign_key_check')
 
 

@@ -29,3 +29,6 @@
 
 /* Closed means all ordered pieces physically departed, not just produced. */
 tr.closed-job>td{background:#e8edf0;color:#425361}tr.closed-job .badge{background:#d4dde2;color:#263e4b}tr.closed-job:hover>td{background:#dfe7ec}
+
+/* Keep live replies scrollable under the application Content Security Policy. */
+.conversation-history { max-height: 45vh; overflow: auto; overflow-anchor: none; }

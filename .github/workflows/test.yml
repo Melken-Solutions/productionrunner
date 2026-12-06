@@ -1,4 +1,4 @@
-name: MVP checks
+name: ProductionRunner checks
 on: [push, pull_request]
 permissions:
   contents: read
@@ -15,3 +15,39 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -q
+
+  postgres-workflows:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: productionrunner_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      PR_TEST_POSTGRES_URL: postgresql://postgres:test-only@127.0.0.1:5432/productionrunner_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q tests/test_workflow.py tests/test_lots.py tests/test_daily_work.py tests/test_tv_progress.py tests/test_station_messages.py tests/test_shipping.py tests/test_stock_orders.py
+  browser-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - run: PR_BROWSER_TESTS=1 python -m pytest -q tests/test_browser_foundation.py

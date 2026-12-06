@@ -9,27 +9,7 @@ from .job_plan import current
 from .shipment_targets import target_for
 
 
-def quantity_view(conn, tenant, ticket):
-    """Exclusive current-stage buckets, plus separately labelled cumulative step counts."""
-    tid=ticket['id'];delivery=progress(conn,tenant,ticket)
-    ops=conn.execute('SELECT o.*,s.name AS station_name FROM operations o LEFT JOIN operation_assignments a ON a.tenant_id=o.tenant_id AND a.operation_id=o.id LEFT JOIN stations s ON s.tenant_id=a.tenant_id AND s.id=a.station_id WHERE o.tenant_id=? AND o.ticket_id=? ORDER BY o.sequence',(tenant,tid)).fetchall()
-    units=conn.execute('SELECT s.*,COALESCE(l.quantity,1) AS quantity,COALESCE(l.scrapped,0) AS scrapped FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=?',(tenant,tid)).fetchall()
-    done=defaultdict(set)
-    for r in conn.execute('SELECT unit_id,operation_id FROM unit_completions WHERE tenant_id=? AND ticket_id=?',(tenant,tid)):done[r['unit_id']].add(r['operation_id'])
-    buckets=defaultdict(int);through=defaultdict(int);scrapped=0
-    for u in units or [dict(id=None,quantity=ticket['quantity'],state=ticket['state'],scrapped=0)]:
-        if u['scrapped']:scrapped+=u['quantity'];continue
-        completed=done[u['id']] if u['id'] else {op['id'] for op in ops if op['completed_by'] is not None}
-        for op in ops:
-            if op['id'] in completed:through[op['id']]+=u['quantity']
-        if u['state']=='accepted':continue
-        op=next((o for o in ops if o['id'] not in completed),None)
-        label='On hold' if u['state']=='held' else ('Awaiting release' if not released(conn,tenant,tid) else f"{op['sequence']}. {op['name']}" if op else 'Awaiting independent inspection')
-        buckets[label]+=u['quantity']
-    buckets['Accepted · awaiting packing']=delivery['available']
-    buckets['Packed · awaiting departure']=delivery['waiting']
-    buckets['Shipped']=delivery['departed']
-    return dict(delivery=delivery,buckets=[dict(label=k,quantity=v) for k,v in buckets.items() if v],stages=[dict(op,good=through[op['id']]) for op in ops],scrapped=scrapped,total=sum(buckets.values()))
+from .job_progress import quantity_view
 
 
 def readiness(conn,tenant,ticket):
