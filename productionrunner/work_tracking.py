@@ -198,6 +198,24 @@ def register_work_tracking(app,db,roles_required,now,event):
         if active:assigned=active
         return render_template('station_work.html',pickup_station=login_session.get('shop_station_'+str(g.tenant['id']),''),first_ready=first_ready,ticket=ticket,unit=unit,target=unit if unit else ticket,op=op,active=active,reasons=reasons(),modes=MODES,code=code,assigned=assigned)
 
+    @app.get('/work/<code>/completed/<int:operation_id>')
+    @roles_required('operator','admin')
+    def work_completed(code,operation_id):
+        ticket,unit,_=target(code)
+        uid=unit['id'] if unit else None
+        saved=db().execute('SELECT c.*,o.name AS operation_name,u.username AS operator_name FROM completion_assignments c JOIN operations o ON o.tenant_id=c.tenant_id AND o.id=c.operation_id JOIN users u ON u.id=c.actual_user_id WHERE c.tenant_id=? AND c.ticket_id=? AND c.operation_id=? AND c.unit_id IS ? ORDER BY c.id DESC LIMIT 1',
+                           (g.tenant['id'],ticket['id'],operation_id,uid)).fetchone()
+        if not saved:abort(404,'No recorded completion for this traveler and operation.')
+        # A receipt never completes or starts work. Re-read the queue on each visit.
+        from .station_queue import travelers
+        station=db().execute('SELECT id,name FROM stations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],saved['station_id'])).fetchone()
+        next_task=None
+        if station and 'operator' in g.roles:
+            candidates=travelers(db(),g.tenant['id'],station['id'])
+            next_task=next((r for r in candidates if r['stage']=='operation' and r['status']=='ready'),None)
+            login_session['shop_station_'+str(g.tenant['id'])]=str(station['id'])
+        return render_template('work_completed.html',ticket=ticket,unit=unit,code=code,saved=saved,station=station,next_task=next_task)
+
     @app.route('/admin/work',methods=['GET','POST'])
     @roles_required('admin')
     def work_admin():

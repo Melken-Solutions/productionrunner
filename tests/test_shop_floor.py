@@ -18,8 +18,9 @@ def test_batch_confirmation_is_read_only_and_completion_returns_to_touch_view(ap
     assert b'All 2 units' in client.get(confirm).data
     assert not rows(app,'SELECT * FROM operations WHERE completed_by IS NOT NULL')
     response=post(client,path+'/complete',version='1',operation_id=str(op),confirm='yes',shop_floor='1')
-    assert response.location=='/shop-floor/work/'+code
-    assert b'Assemble' in client.get(response.location).data
+    assert response.location==f'/work/{code}/completed/{op}'
+    assert b'Completion recorded' in client.get(response.location).data
+    assert b'Assemble' in client.get('/shop-floor/work/'+code).data
     assert client.get(confirm).status_code==409
     assert post(client,path+'/complete',version='1',operation_id=str(op),confirm='yes',shop_floor='1').status_code==409
     assert len(rows(app,"SELECT * FROM events WHERE action='operation_completed'"))==1
@@ -34,7 +35,7 @@ def test_serial_selection_and_independent_progress(app):
     assert client.get('/shop-floor/scan?code='+code).location==view
     assert b'S1' in client.get(view+'/confirm?version=1&operation_id='+str(ops[0]['id'])).data
     result=post(client,'/units/'+code+'/complete',version='1',operation_id=str(ops[0]['id']),confirm='yes',shop_floor='1')
-    assert result.location==view
+    assert result.location==f'/work/{code}/completed/{ops[0]["id"]}'
     assert rows(app,'SELECT state FROM serial_units WHERE id=?',(units[1]['id'],))[0][0]=='ready'
     assert complete(client,units[0],ops[1],2).status_code==302
     assert b'Production complete' in client.get(view).data

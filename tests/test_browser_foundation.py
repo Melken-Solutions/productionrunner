@@ -54,3 +54,21 @@ def test_job_workspace_tablet_action_under_csp(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_touch_completion_receipt_and_next_station_job(app):
+    from test_lots import setup
+    from test_work_tracking import act
+    from test_workflow import rows
+    c,tid,units,ops=setup(app,total=100)
+    sign_in(c,'operator');code=units[0]['id']
+    assert act(app,c,code,'start').status_code==302
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/completion.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,work='/work/'+code,receipt=f'/work/{code}/completed/{ops[0]["id"]}',next='/work/'+units[1]['id'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        assert len(rows(app,'SELECT * FROM unit_completions'))==1
+        assert len(rows(app,'SELECT * FROM work_sessions'))==1
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

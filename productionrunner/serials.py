@@ -119,7 +119,7 @@ def register_serials(app, db, roles_required, now):
             attribution = snapshot(db(), unit['tenant_id'], unit['ticket_id'], operation['id'], g.user['id'], now(), unit_id)
             unit_event(unit, 'unit_operation_completed', f"{operation['sequence']}: {operation['name']}. Quantity {quantity(db(),g.tenant['id'],unit_id)}. {attribution}")
         if request.form.get('shop_floor') == '1':
-            return redirect(url_for('shop_work', code=unit_id))
+            return redirect(url_for('work_completed', code=unit_id, operation_id=operation['id']))
         return redirect(url_for('unit_detail', unit_id=unit_id))
 
     @app.post('/units/<unit_id>/inspect')

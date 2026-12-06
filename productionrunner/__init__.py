@@ -486,7 +486,7 @@ def create_app(config=None):
             attribution = snapshot(db(), g.tenant['id'], ticket_id, operation['id'], g.user['id'], now())
             event(ticket_id, 'operation_completed', f"{operation['sequence']}: {operation['name']}. {attribution}")
         if request.form.get('shop_floor') == '1':
-            return redirect(url_for('shop_work', code=ticket_id))
+            return redirect(url_for('work_completed', code=ticket_id, operation_id=operation['id']))
         return redirect(url_for('ticket_detail', ticket_id=ticket_id))
 
     @app.post('/tickets/<ticket_id>/inspect')
