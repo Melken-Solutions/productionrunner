@@ -90,6 +90,17 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             latest = None
         return render_template('delivery.html', ticket=ticket, delivery=delivery, checks=checks, history=history, units=units, reversible_id=latest, started={h['kind'] for h in history}, return_quantity=db().execute('SELECT COALESCE(SUM(quantity),0) FROM customer_returns WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()[0])
 
+    @app.get('/tickets/<ticket_id>/delivery/records/<int:record_id>')
+    @roles_required('operator','planner','admin')
+    def delivery_receipt(ticket_id,record_id):
+        ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id)).fetchone()
+        record=db().execute('SELECT f.*,u.username,r.reason AS reversal_reason,r.created_at AS reversed_at FROM fulfillment_records f JOIN users u ON u.id=f.actor_id LEFT JOIN fulfillment_reversals r ON r.tenant_id=f.tenant_id AND r.record_id=f.id WHERE f.tenant_id=? AND f.ticket_id=? AND f.id=?',(g.tenant['id'],ticket_id,record_id)).fetchone()
+        if not ticket or not record:abort(404)
+        state=progress(db(),g.tenant['id'],ticket)
+        boxed=db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(g.tenant['id'],ticket_id)).fetchone()
+        cancelled=db().execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
+        return render_template('delivery_receipt.html',ticket=ticket,record=record,delivery=state,boxed=boxed,cancelled=cancelled)
+
     @app.get('/packing/<ticket_id>')
     @roles_required('operator','planner','admin')
     def packing_work(ticket_id):
@@ -287,4 +298,5 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             if kind == 'depart' and state['departed'] + quantity == ticket['quantity']:
                 event(ticket_id, 'delivery_closed', 'All requested units physically departed; production acceptance remains preserved.')
             touch(ticket_id)
-        return redirect(url_for('packing_work' if touch_pack else 'departure_work' if touch_depart else 'delivery_detail', ticket_id=ticket_id))
+        if touch_pack or touch_depart:return redirect(url_for('delivery_receipt',ticket_id=ticket_id,record_id=record.lastrowid))
+        return redirect(url_for('delivery_detail',ticket_id=ticket_id))

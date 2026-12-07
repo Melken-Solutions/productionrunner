@@ -1,0 +1,20 @@
+{% extends 'shop_base.html' %}
+{% block shop_content %}
+<section class="card" aria-label="Saved fulfillment record">
+<p class="eyebrow">Recorded {{ record.created_at[:16]|replace('T',' ') }} UTC · {{ record.username }}</p>
+<h1>{{ 'Record reversed' if record.reversed_at else 'Packing recorded' if record.kind=='pack' else 'Departure recorded' }}</h1>
+<p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }} · {{ ticket.id }}</p>
+{% include 'operator_documents.html' %}
+<p><strong>{{ record.quantity }} pieces {{ 'packed' if record.kind=='pack' else 'departed' }} in this record.</strong></p>
+{% if record.reversed_at %}<p class="alert">Reversed {{ record.reversed_at[:16]|replace('T',' ') }} UTC: {{ record.reversal_reason }}. This record no longer counts toward fulfillment.</p>{% endif %}
+{% if record.kind=='depart' %}<p>Destination: {{ record.destination }}</p><p>Reference: {{ record.reference }}</p>{% else %}<p>Packing does not record shipment or physical departure.</p>{% endif %}
+<p>Current job totals: {{ delivery.available }} ready to pack · {{ delivery.waiting }} packed onsite · {{ delivery.departed }} departed · {{ delivery.remaining }} still owed.</p>
+{% if not record.reversed_at and not cancelled %}
+{% if delivery.closed %}<h2>All requested pieces have departed</h2>
+{% elif record.kind=='pack' and delivery.waiting>0 %}<a class="button complete-button" href="{{ url_for('ticket_shipping',ticket_id=ticket.id) if boxed else url_for('departure_work',ticket_id=ticket.id) }}">{{ 'Open shipment / labels' if boxed else 'Review physical departure' }}</a>{% endif %}
+<div class="shop-actions">{% if delivery.available>0 %}<a class="button secondary" href="{{ url_for('packing_work',ticket_id=ticket.id) }}">Pack remaining accepted pieces</a>{% endif %}{% if record.kind=='depart' and delivery.waiting>0 %}<a class="button secondary" href="{{ url_for('departure_work',ticket_id=ticket.id) }}">Review remaining packed pieces</a>{% endif %}{% if record.kind=='pack' %}<a class="button secondary" href="{{ url_for('ticket_shipping',ticket_id=ticket.id) }}">Boxes &amp; labels</a>{% endif %}</div>
+{% endif %}
+<a class="button secondary" href="{{ url_for('fulfillment_queue') }}">Packing &amp; dispatch queue</a>
+<details><summary>History &amp; corrections</summary><a href="{{ url_for('delivery_detail',ticket_id=ticket.id) }}">Open recorded movements and checkpoints</a></details>
+</section>
+{% endblock %}

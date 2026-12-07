@@ -16,7 +16,7 @@ def test_pack_without_typing_records_checks_quantity_actor(app):
     assert post(c,f'/tickets/{tid}/delivery/pack',**(data|{'packing_check_0':'fail'})).status_code==400
     assert not rows(app,'SELECT * FROM fulfillment_records')
     response=post(c,f'/tickets/{tid}/delivery/pack',**data)
-    assert response.status_code==302 and response.location.endswith('/packing/'+tid)
+    assert response.status_code==302 and ('/tickets/'+tid+'/delivery/records/') in response.location
     record=rows(app,'SELECT * FROM fulfillment_records')[0]
     assert record['quantity']==1 and record['actor_id'] and record['notes']
     audit=json.loads(rows(app,"SELECT detail FROM events WHERE action='packing_checks_recorded'")[0][0])

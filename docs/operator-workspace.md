@@ -68,3 +68,9 @@ Production, inspection, packing and physical departure keep **Open drawing** vis
 Inspection shows the required checks with large Pass / Fail controls. After physically checking every item, **I checked every item — mark remaining checks Pass** fills only unanswered checks. It never overwrites a Fail, confirms quantity, supplies measurements or acknowledges self-inspection. Choose a predefined reason for a hold. Numeric measurements appear when required by the job; the server still validates evidence, roles, independence, quantity and stale submissions.
 
 After a touch inspection, the inspection page shows the recorded outcome, inspector and time. Accepted work offers packing to roles authorized for packing; held work directs the user to keep parts separate. The record is read from saved inspection history, not from a success flag in the URL. Existing packing and departure checks are unchanged.
+
+## Packing and departure receipts
+
+Packing and departure use the same touch-check component. Quantity buttons, traveler selection and the existing “mark all ready” shortcut remain available; a selected Problem is never overwritten. The **Confirm physically packed** and **Confirm physically departed** buttons explicitly attest to the physical action, replacing the separate confirmation checkbox. Required checks, accepted quantities, business approvals, destination and actual departure reference are still validated by the server.
+
+After saving, a receipt shows the exact movement quantity, actor, timestamp and current job totals. A partial movement does not close the job. Packing offers a review of departure or the shipping manifest when boxes exist, plus labels and remaining accepted pieces. Departure shows the destination and reference. History/corrections are collapsed. Refreshing a receipt never repeats a movement; reversed records are visibly marked and do not offer onward movement actions. Shared drawing access stays visible throughout.
