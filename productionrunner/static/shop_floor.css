@@ -16,3 +16,11 @@
 .operator-documents {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0;}
 .operator-documents form {margin:0;}
 .operator-documents .button {overflow-wrap:anywhere;max-width:100%;}
+
+.operator-job-header {border-bottom:1px solid #bccbd0;padding-bottom:20px;margin-bottom:20px;}
+.operator-job-header .operator-heading {align-items:flex-start;}
+.operator-job-header .muted {overflow-wrap:anywhere;}
+.operator-stage-quantity {padding:16px 20px;background:#e4eff1;border-radius:12px;max-width:100%;}
+.operator-stage-quantity strong {display:block;font-size:2rem;}
+.operator-stage-quantity span {display:block;overflow-wrap:anywhere;}
+@media(max-width:600px){.operator-stage-quantity {width:100%;box-sizing:border-box;}}

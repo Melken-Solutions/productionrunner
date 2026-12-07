@@ -1,8 +1,7 @@
 {% extends 'shop_base.html' %}
 {% block extra_head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='inspection.css') }}"><script src="{{ url_for('static',filename='inspection.js') }}" defer></script>{% endblock %}
 {% block shop_content %}
-<h1>Inspect job</h1><p>{{ ticket.pn }} · Rev {{ ticket.revision }} · {{ target.id }} · {{ quantity }} pieces</p>
-{% include 'operator_documents.html' %}
+{% with operator_title='Inspect job', operator_amount=quantity, operator_amount_label='pieces on this traveler' %}{% include 'operator_job_header.html' %}{% endwith %}
 {% if recorded %}<section class="card" aria-label="Recorded inspection"><h2>{{ 'Inspection accepted' if recorded.result=='pass' else 'On hold — correction required' }}</h2><p>Recorded by {{ recorded.username }} · {{ recorded.created_at[:16]|replace('T',' ') }} UTC.</p><p>{{ 'Keep the traveler with the accepted parts for packing.' if recorded.result=='pass' else 'Keep these parts separate. Follow the controlled correction process before continuing.' }}</p>{% if recorded.result=='pass' and ('operator' in g.roles or 'planner' in g.roles or 'admin' in g.roles) %}<a class="button complete-button" href="{{ url_for('packing_work',ticket_id=ticket.id) }}">Open packing</a>{% endif %}<a class="button secondary" href="{{ url_for('today') }}">Back to Today</a></section>{% endif %}
 {% if cancellation_for(ticket) or target.state!='awaiting_inspection' %}{% if not recorded %}<p class="alert">This traveler is not awaiting inspection.</p>{% endif %}
 {% elif 'inspector' not in g.roles %}<p class="alert">You need the Inspector role to record an inspection.</p>
