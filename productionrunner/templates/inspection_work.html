@@ -2,18 +2,20 @@
 {% block extra_head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='inspection.css') }}"><script src="{{ url_for('static',filename='inspection.js') }}" defer></script>{% endblock %}
 {% block shop_content %}
 <h1>Inspect job</h1><p>{{ ticket.pn }} · Rev {{ ticket.revision }} · {{ target.id }} · {{ quantity }} pieces</p>
-<details><summary>View drawing</summary>{% include 'ticket_drawing.html' %}</details>
-{% if cancellation_for(ticket) or target.state!='awaiting_inspection' %}<p class="alert">This traveler is not awaiting inspection.</p>
+{% include 'operator_documents.html' %}
+{% if recorded %}<section class="card" aria-label="Recorded inspection"><h2>{{ 'Inspection accepted' if recorded.result=='pass' else 'On hold — correction required' }}</h2><p>Recorded by {{ recorded.username }} · {{ recorded.created_at[:16]|replace('T',' ') }} UTC.</p><p>{{ 'Keep the traveler with the accepted parts for packing.' if recorded.result=='pass' else 'Keep these parts separate. Follow the controlled correction process before continuing.' }}</p>{% if recorded.result=='pass' and ('operator' in g.roles or 'planner' in g.roles or 'admin' in g.roles) %}<a class="button complete-button" href="{{ url_for('packing_work',ticket_id=ticket.id) }}">Open packing</a>{% endif %}<a class="button secondary" href="{{ url_for('today') }}">Back to Today</a></section>{% endif %}
+{% if cancellation_for(ticket) or target.state!='awaiting_inspection' %}{% if not recorded %}<p class="alert">This traveler is not awaiting inspection.</p>{% endif %}
 {% elif 'inspector' not in g.roles %}<p class="alert">You need the Inspector role to record an inspection.</p>
 {% elif not assessment.allowed %}<p class="alert">An independent inspector is required for this job.</p>
 {% else %}
 <form class="stack inspection-form" method="post" action="{{ url_for('inspect_unit',unit_id=unit.id) if unit else url_for('inspect',ticket_id=ticket.id) }}">
 <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ target.version }}"><input type="hidden" name="touch_inspection" value="yes"><input type="hidden" name="inspection_policy_version" value="{{ assessment.version }}:{{ assessment.requirement_version }}:{{ assessment.plan_id }}">
+<p>Review each check against the drawing. Mark any problem as Fail.</p><button type="button" class="secondary" data-pass-all hidden>I checked every item — mark remaining checks Pass</button><p data-check-progress role="status"></p>
 {% for item in checks %}{% set index=loop.index0 %}
 <fieldset class="inspection-check"><legend>{{ loop.index }}. {{ item }}</legend><div class="inspection-choices">
 {% for value,label in [('pass','Pass'),('fail','Fail')] %}<label><input type="radio" name="check_result_{{ index }}" value="{{ value }}" required><span>{{ label }}</span></label>{% endfor %}
 </div></fieldset>{% endfor %}
-<section class="inspection-hold" hidden><label>What needs fixing?<select name="failure_reason"><option value="">Choose reason</option>{% for reason in failure_reasons %}<option>{{ reason }}</option>{% endfor %}</select></label></section>
+<section class="inspection-hold"><label>What needs fixing?<select name="failure_reason"><option value="">Choose reason</option>{% for reason in failure_reasons %}<option>{{ reason }}</option>{% endfor %}</select></label></section>
 {% if assessment.measurements_required %}
 <section class="card"><h2>Record measurements</h2><p>This plan requires measured values. Use the drawing’s limits and record each required result.</p>
 <div data-measurements><div class="measurement-row"><label>Check<select name="measurement_check">{% for item in checks %}<option value="{{ loop.index0 }}" {% if loop.index==4 %}selected{% endif %}>{{ loop.index }}. {{ item }}</option>{% endfor %}</select></label><div class="measurement-inputs"><label>Measured value<input type="number" step="any" inputmode="decimal" name="measurement_value" required></label><label>Unit<select name="measurement_unit">{% for u in measurement_units %}<option>{{ u }}</option>{% endfor %}</select></label></div></div></div>
@@ -23,7 +25,7 @@
 <label class="check inspection-confirm"><input type="checkbox" name="inspected_quantity" value="{{ quantity }}" required>I checked all {{ quantity }} pieces.</label>
 {% if assessment.self_inspection %}<label class="check inspection-confirm"><input type="checkbox" name="self_inspection_confirm" value="yes" required>Self-inspection: I performed work on this job and confirm these results.</label>{% endif %}
 <p data-inspection-hint>Choose Pass or Fail for each check.</p>
-<button name="result" value="pass" data-accept>Accept {{ quantity }} pieces</button><button name="result" value="fail" class="secondary" data-hold>Hold for correction</button>
+<button name="result" value="pass" data-accept class="complete-button">Accept {{ quantity }} pieces</button><button name="result" value="fail" class="secondary" data-hold>Hold for correction</button>
 </form>{% endif %}
-<a href="{{ url_for('unit_detail',unit_id=unit.id) if unit else url_for('ticket_detail',ticket_id=ticket.id) }}">Full traveler / history</a>
+<a class="button secondary" href="{{ url_for('unit_detail',unit_id=unit.id) if unit else url_for('ticket_detail',ticket_id=ticket.id) }}">Full traveler / history</a>
 {% endblock %}

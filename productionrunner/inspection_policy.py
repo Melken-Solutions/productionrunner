@@ -167,4 +167,9 @@ def register(app,db,roles_required,now,lock_ticket):
         if not unit and db().execute('SELECT 1 FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone():return redirect(url_for('ticket_detail',ticket_id=tid))
         from .lots import quantity
         state=assessment(db(),g.tenant['id'],tid,g.user['id'],unit['id'] if unit else None)
-        return render_template('inspection_work.html',ticket=ticket,unit=unit,target=unit or ticket,quantity=quantity(db(),g.tenant['id'],unit['id']) if unit else ticket['quantity'],assessment=state,checks=checks(db(),g.tenant['id'],tid),failure_reasons=FAILURE_REASONS,measurement_units=MEASUREMENT_UNITS)
+        recorded=None
+        if (unit or ticket)['state'] in {'accepted','held'} and not db().execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone():
+            table,key=('unit_inspections','unit_id') if unit else ('inspections','ticket_id')
+            recorded=db().execute(f'SELECT i.*,u.username FROM {table} i JOIN users u ON u.id=i.inspector_id WHERE i.tenant_id=? AND i.{key}=? ORDER BY i.created_at DESC LIMIT 1',(g.tenant['id'],code)).fetchone()
+            if recorded and recorded['result']!=('pass' if (unit or ticket)['state']=='accepted' else 'fail'):recorded=None
+        return render_template('inspection_work.html',recorded=recorded,ticket=ticket,unit=unit,target=unit or ticket,quantity=quantity(db(),g.tenant['id'],unit['id']) if unit else ticket['quantity'],assessment=state,checks=checks(db(),g.tenant['id'],tid),failure_reasons=FAILURE_REASONS,measurement_units=MEASUREMENT_UNITS)

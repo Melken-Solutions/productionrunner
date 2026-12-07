@@ -6,10 +6,13 @@ function update(){
  const failed=!!form.querySelector('input[type=radio][value=fail]:checked');
  const complete=groups.every(g=>g.querySelector('input:checked'));
  accept.disabled=failed||!complete;
+ const progress=form.querySelector('[data-check-progress]');if(progress)progress.textContent=`${groups.filter(g=>g.querySelector('input:checked')).length} of ${groups.length} checks recorded${failed?' · A failed check must be held.':''}`;
  form.querySelector('.inspection-hold').hidden=!failed;
  reason.required=failed;
  form.querySelector('[data-inspection-hint]').textContent=failed?'Choose a reason, then hold for correction.':complete?'Confirm quantity and accept.':'Choose Pass or Fail for each check.';
 }
+const passAll=form.querySelector('[data-pass-all]');
+if(passAll){passAll.hidden=false;passAll.addEventListener('click',()=>{for(const group of form.querySelectorAll('.inspection-check')){if(!group.querySelector('input:checked'))group.querySelector('input[value=pass]').checked=true;}update();});}
 form.addEventListener('change',update);
 hold.addEventListener('click',()=>{form.querySelector('.inspection-hold').hidden=false;reason.required=true;for(const e of form.querySelectorAll('[name=measurement_value]')){e.required=false;if(!e.value)e.closest('.measurement-row').querySelectorAll('input,select').forEach(x=>x.disabled=true);}});
 accept.addEventListener('click',()=>{reason.required=false;for(const row of form.querySelectorAll('.measurement-row')){row.querySelectorAll('input,select').forEach(x=>x.disabled=false);row.querySelector('input').required=true;}});

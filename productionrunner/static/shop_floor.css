@@ -12,3 +12,7 @@
 .station-buttons {display:flex;flex-wrap:wrap;gap:12px;padding:12px 0;}
 .station-buttons .button {min-height:64px;min-width:140px;display:flex;align-items:center;justify-content:center;}
 .station-buttons [aria-current="page"] {outline:3px solid currentColor;outline-offset:3px;}
+
+.operator-documents {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0;}
+.operator-documents form {margin:0;}
+.operator-documents .button {overflow-wrap:anywhere;max-width:100%;}

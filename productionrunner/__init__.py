@@ -508,6 +508,7 @@ def create_app(config=None):
                          (g.tenant['id'], ticket_id, g.user['id'], result, notes, now()))
             db().execute('UPDATE tickets SET state=?,version=version+1 WHERE id=? AND tenant_id=?', ('accepted' if result == 'pass' else 'held', ticket_id, g.tenant['id']))
             event(ticket_id, 'inspection_' + result, notes)
+        if request.form.get('touch_inspection')=='yes':return redirect(url_for('inspection_work',code=ticket_id))
         return redirect(url_for('ticket_detail', ticket_id=ticket_id))
 
     @app.post('/tickets/<ticket_id>/issue-traveler')

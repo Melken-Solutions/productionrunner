@@ -72,3 +72,17 @@ def test_touch_completion_receipt_and_next_station_job(app):
         assert len(rows(app,'SELECT * FROM work_sessions'))==1
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_inspection_checks_preserve_failures_and_show_saved_outcome(app):
+    from test_inspection_policy import waiting,enable
+    from test_workflow import rows
+    c,tid=waiting(app);enable(app,c)
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/inspection.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,path='/inspection/'+tid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        assert len(rows(app,'SELECT * FROM inspections'))==1
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
