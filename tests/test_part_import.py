@@ -55,7 +55,7 @@ def test_identical_retry_and_first_dxf_do_not_change_existing_retention(app):
     p = preview(c, keep=True)
     assert b'Skip identical files' in c.get(p.location).data
     post(c, p.location, action='confirm')
-    assert len(rows(app, 'SELECT * FROM part_events')) == 2
+    assert [r['action'] for r in rows(app, 'SELECT * FROM part_events ORDER BY id')] == ['part_revision_added','part_type_standard','dxf_uploaded']
 
 
 @pytest.mark.parametrize('csv,files,reason', [

@@ -3,6 +3,7 @@
 <form method="post" enctype="multipart/form-data" class="card stack">
 <input type="hidden" name="csrf" value="{{ session.csrf }}">
 <label>Part number<input name="pn" value="{{ request.args.get('pn','') }}" required maxlength="64"></label><label>Revision<input name="revision" value="{{ request.args.get('revision','') }}" required maxlength="40"></label>
+<label>Part type<select name="part_type"><option value="standard">Standard</option><option value="custom">Custom</option></select></label><p>Custom identifies occasional or one-off work. Retention protections still apply.</p>
 <label>Description<input name="description" maxlength="500"></label>
 <label>Upload drawing PDF (maximum 10 MB)<input type="file" name="drawing" accept=".pdf,application/pdf"></label>
 <p>Or supply a link instead of an upload:</p><label>HTTPS drawing link<input type="url" name="drawing_url" maxlength="2048" placeholder="https://…"></label>

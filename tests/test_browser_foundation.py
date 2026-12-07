@@ -100,3 +100,18 @@ def test_tablet_partial_pack_and_departure_receipts(app):
         assert [(r['kind'],r['quantity']) for r in rows(app,'SELECT * FROM fulfillment_records ORDER BY id')]==[('pack',1),('depart',1)]
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_custom_part_badge_on_operator_and_tv(app):
+    from test_parts import add_part
+    from test_workflow import create_ticket
+    c=app.test_client();sign_in(c,'planner')
+    pid=add_part(c).location.split('/')[-1]
+    tid=create_ticket(c,part_revision_id=pid).location.split('/')[-1]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/classification.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,pid=pid,tid=tid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

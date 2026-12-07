@@ -139,6 +139,9 @@ def register_tv(app,db,roles_required,now):
         with db():
             db().execute('BEGIN')
             rows=board_data(db(),g.tenant['id'],station['id'] if station else None)
+            from .part_classification import catalog
+            part_kinds={(p['pn'],p['revision']):p['value'] for p in catalog(db(),g.tenant['id']).values()}
+            for row in rows:row['part_type']=part_kinds.get((row['pn'],row['revision']))
             from datetime import datetime,timezone
             today=datetime.now(timezone.utc).date().isoformat()
             summary=dict(jobs=len({r['ticket_id'] for r in rows}),hot=len({r['ticket_id'] for r in rows if r['hot'] is not None}),held=len({r['ticket_id'] for r in rows if r.get('held')}),due=0,shipping=0)

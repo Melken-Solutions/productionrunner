@@ -11,7 +11,7 @@ function progressText(p){
 }
 function card(row){
  const el=text('article','',row.held?'tv-row held':'tv-row');el.dataset.ticket=row.ticket_id;
- el.append(text('h3',`${row.hot!==null?'▲ HOT '+row.hot+' · ':''}${row.pn} · Rev ${row.revision}`,row.hot!==null?'hot':''));
+ el.append(text('h3',`${row.hot!==null?'▲ HOT '+row.hot+' · ':''}${row.pn} · Rev ${row.revision}${row.part_type?' · '+(row.part_type==='custom'?'Custom':'Standard'):''}`,row.hot!==null?'hot':''));
  const ref=text('small',`${row.ticket_id}${row.source_reference?' · '+row.source_reference:''}${row.destination&&row.destination!==row.source_reference?' · To: '+row.destination:''}`,'tv-reference');ref.title=ref.textContent;el.append(ref);
  const details=text('div','','tv-details'),work=text('div','','tv-work'),quantity=text('div','','tv-quantity'),schedule=text('div','','tv-schedule');
  work.append(text('p',row.whole_shop?(row.floor_operation||row.operation||'Production'):(row.operation||'Production')));

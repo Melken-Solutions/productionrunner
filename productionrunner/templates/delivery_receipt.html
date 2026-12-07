@@ -3,7 +3,7 @@
 <section class="card" aria-label="Saved fulfillment record">
 <p class="eyebrow">Recorded {{ record.created_at[:16]|replace('T',' ') }} UTC · {{ record.username }}</p>
 <h1>{{ 'Record reversed' if record.reversed_at else 'Packing recorded' if record.kind=='pack' else 'Departure recorded' }}</h1>
-<p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }} · {{ ticket.id }}</p>
+<p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }}{% set kind=job_part_type(ticket) %}{% if kind %} · {{ kind|capitalize }}{% endif %} · {{ ticket.id }}</p>
 {% include 'operator_documents.html' %}
 <p><strong>{{ record.quantity }} pieces {{ 'packed' if record.kind=='pack' else 'departed' }} in this record.</strong></p>
 {% if record.reversed_at %}<p class="alert">Reversed {{ record.reversed_at[:16]|replace('T',' ') }} UTC: {{ record.reversal_reason }}. This record no longer counts toward fulfillment.</p>{% endif %}

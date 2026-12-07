@@ -5,7 +5,7 @@
       {% if ticket.hot_priority %}<span class="badge hot">HOT {{ ticket.hot_priority }}</span>{% endif %}
       {% if operator_station|default('') %}<p class="eyebrow">{{ operator_station }}</p>{% endif %}
       <h1>{{ operator_title }}</h1>
-      <p class="work-identity"><strong>{{ ticket.pn }}</strong> · Rev {{ ticket.revision }}</p>
+      <p class="work-identity"><strong>{{ ticket.pn }}</strong> · Rev {{ ticket.revision }}{% set kind=job_part_type(ticket) %}{% if kind %} · <span class="badge">{{ kind|capitalize }}</span>{% endif %}</p>
       <p class="muted">Job {{ ticket.id }}{% if unit is defined and unit %} · Traveler {{ unit.serial }} · {{ unit.id }}{% endif %}</p>
     </div>
     <div class="operator-stage-quantity"><strong>{{ operator_amount }}</strong><span>{{ operator_amount_label }}</span></div>

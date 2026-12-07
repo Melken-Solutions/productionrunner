@@ -34,9 +34,22 @@ def ticket_drawing(conn, tenant_id, ticket_id):
 
 
 def register_parts(app, db, roles_required, now, lock_ticket, event):
+    def kinds():
+        from .part_classification import catalog
+        if not hasattr(g,'part_types'):
+            g.part_types=catalog(db(),g.tenant['id'])
+            g.part_type_matches={(r['pn'],r['revision']):r['value'] for r in g.part_types.values()}
+        return g.part_types
+
+    def job_kind(ticket):
+        drawing=ticket_drawing(db(),g.tenant['id'],ticket['id'])
+        if drawing:return kinds().get(drawing['id'],{}).get('value')
+        kinds()
+        return g.part_type_matches.get((ticket['pn'],ticket['revision']))
+
     @app.context_processor
     def drawing_context():
-        return {'drawing_for': lambda ticket: ticket_drawing(db(), g.tenant['id'], ticket['id']),
+        return {'part_type':lambda pid:kinds().get(pid,{}).get('value','standard'), 'job_part_type':job_kind, 'drawing_for': lambda ticket: ticket_drawing(db(), g.tenant['id'], ticket['id']),
                 'dxf_for': lambda part_id: db().execute('SELECT sha256 FROM part_dxf WHERE tenant_id=? AND part_revision_id=?', (g.tenant['id'], part_id)).fetchone()}
 
     def check_writer():
@@ -108,6 +121,9 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
         show_removed = request.args.get('view')=='removed'
         query = '%' + request.args.get('q', '').strip()[:100] + '%'
         parts = db().execute(f'SELECT {FIELDS} FROM part_revisions WHERE tenant_id=? AND (pn LIKE ? OR description LIKE ?) AND id '+('IN' if show_removed else 'NOT IN')+' (SELECT part_id FROM part_catalog_controls WHERE archived=1) ORDER BY pn,revision', (g.tenant['id'], query, query)).fetchall()
+        selected=request.args.get('part_type','')
+        if selected not in ('','standard','custom'):abort(400,'Choose Standard or Custom.')
+        if selected:parts=[p for p in parts if kinds()[p['id']]['value']==selected]
         return render_template('parts.html', parts=parts)
 
     @app.route('/parts/new', methods=['GET', 'POST'])
@@ -115,6 +131,8 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
     def new_part():
         if request.method == 'GET':
             return render_template('part_new.html')
+        part_type=request.form.get('part_type','standard')
+        if part_type not in ('standard','custom'):abort(400,'Choose Standard or Custom.')
         pn, revision = request.form.get('pn', '').strip(), request.form.get('revision', '').strip()
         description = request.form.get('description', '').strip()
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,63}', pn) or not revision or len(revision) > 40 or len(description) > 500:
@@ -154,11 +172,27 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
                              (part_id, g.tenant['id'], pn, revision, description, pdf_stored[0], link or None, digest, g.user['id'], now(), pdf_stored[1], pdf_stored[2]))
                 db().execute('INSERT INTO part_events(tenant_id,part_revision_id,actor_id,action,created_at) VALUES(?,?,?,?,?)',
                              (g.tenant['id'], part_id, g.user['id'], 'part_revision_added', now()))
+                from .part_classification import record
+                record(db(),g.tenant['id'],part_id,g.user['id'],part_type,now())
                 if dxf_data is not None:
                     save_dxf(part_id, dxf_data, dxf_stored)
         except sqlite3.IntegrityError:
             abort(409, 'That PN/revision already exists. Add a new revision to change its drawing.')
         return redirect(url_for('edit_build_template' if request.form.get('next_action')=='build_template' else 'part_detail', part_id=part_id))
+
+    @app.post('/parts/<part_id>/classification')
+    @roles_required('planner','admin')
+    def classify_part(part_id):
+        value=request.form.get('part_type')
+        if value not in ('standard','custom'):abort(400,'Choose Standard or Custom.')
+        from .part_classification import classification,record
+        with db():
+            check_writer()
+            find_part(db(),g.tenant['id'],part_id)
+            previous=classification(db(),g.tenant['id'],part_id)
+            if request.form.get('version')!=str(previous['version']):abort(409,'Classification changed. Reload before saving.')
+            if previous['value']!=value:record(db(),g.tenant['id'],part_id,g.user['id'],value,now())
+        return redirect(url_for('part_detail',part_id=part_id))
 
     @app.get('/parts/<part_id>')
     @roles_required()
@@ -166,7 +200,8 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
         part = find_part(db(), g.tenant['id'], part_id)
         history = db().execute('SELECT e.*,u.username FROM part_events e JOIN users u ON u.id=e.actor_id '
                                'WHERE e.tenant_id=? AND e.part_revision_id=? ORDER BY e.id', (g.tenant['id'], part_id)).fetchall()
-        return render_template('part.html', part=part, history=history)
+        from .part_classification import classification
+        return render_template('part.html', part=part, history=history,classification=classification(db(),g.tenant['id'],part_id))
 
     @app.get('/parts/<part_id>/drawing')
     @roles_required()

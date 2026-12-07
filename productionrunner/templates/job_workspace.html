@@ -1,6 +1,6 @@
 {% set workspace=job_workspace(ticket) %}
 <section class="card job-workspace" aria-label="Job overview">
-  <div class="heading"><div><p class="eyebrow">{{ ticket.id }} · {{ workspace.status }}</p><h2>{{ ticket.pn }} <span class="muted">rev {{ ticket.revision }}</span></h2></div>{% if workspace.action %}<a class="button" data-job-next-action href="{{ workspace.action.url }}">{{ workspace.action.label }}</a>{% endif %}</div>
+  <div class="heading"><div><p class="eyebrow">{{ ticket.id }} · {{ workspace.status }}</p><h2>{{ ticket.pn }} <span class="muted">rev {{ ticket.revision }}</span>{% set kind=job_part_type(ticket) %}{% if kind %} · {{ kind|capitalize }}{% endif %}</h2></div>{% if workspace.action %}<a class="button" data-job-next-action href="{{ workspace.action.url }}">{{ workspace.action.label }}</a>{% endif %}</div>
   {% if workspace.source %}<p>{{ workspace.source.source_reference or 'No source reference' }} · {{ workspace.source.destination }} · Required {{ workspace.source.required_date or 'date not set' }}</p>{% endif %}
   {% if workspace.station %}<p>Selected station: <strong>{{ workspace.station.name }}</strong></p>{% endif %}
   {% if workspace.note %}<p role="status">{{ workspace.note }}</p>{% endif %}

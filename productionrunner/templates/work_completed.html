@@ -3,7 +3,7 @@
 <section class="card work-receipt" aria-label="Saved completion">
   <p class="eyebrow">Saved · {{ saved.completed_at[:16]|replace('T',' ') }} UTC</p>
   <h1>Completion recorded</h1>
-  <p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }}</p>
+  <p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }}{% set kind=job_part_type(ticket) %}{% if kind %} · {{ kind|capitalize }}{% endif %}</p>
   <p>{{ unit.serial if unit else ticket.id }} · {{ saved.operation_name }}</p>
   <p>Recorded by {{ saved.operator_name }} at {{ saved.station_name or 'recorded station' }}.</p>
   <p>Keep the traveler with the material. This confirms the operation, not final inspection or shipment.</p>
