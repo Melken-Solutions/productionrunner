@@ -8,7 +8,7 @@ The focused station screen shows the station, operation, PN/revision, traveler q
 
 - **Start work** records the selected work type. Attended production is the default when first-piece approval is satisfied; otherwise setup is selected and the approval requirement is visible.
 - **Finish & confirm quantity** is visible during your running session once first-piece approval is satisfied. Review the displayed traveler quantity, choose the verification result when required, then tap **Confirm [quantity] pieces completed**. This explicit button replaces the separate completion checkbox. Checks are not preselected. Measured results or check-sheet references still require evidence. Overlapping partial-production jobs retain their quantity-ready controls.
-- **Pause or stop work** opens the controlled reason selection. Pause reserves the station; Stop releases it without completing the operation.
+- **Pause or stop work** is visible above the completion form, with a controlled reason selection. Pause reserves the station; Stop releases it without completing the operation.
 - **Resume work** is shown for paused work. Authorized covering operators are recorded under their own identities. A different operator cannot pause or stop someone else's running session.
 
 Completion still enforces quantity, route order, first-piece approval, release, version checks, authorization and independent final inspection. If fewer pieces are ready, stop the session and use the controlled lot split before completing the smaller quantity. This UI update does not introduce per-piece tallying, offline completion or automatic split/inspection.
@@ -80,3 +80,7 @@ After saving, a receipt shows the exact movement quantity, actor, timestamp and 
 Production, inspection, packing and departure now share one job header: action title, PN/revision, job number, traveler identifier when applicable, and a clearly labeled stage quantity. The signed-in user remains visible in the app bar. Production/inspection show the traveler quantity; packing shows pieces available to pack; departure shows packed pieces still onsite. These are different quantities, so the label always travels with the number.
 
 Drawing access and Ask planner / admin stay directly below that identity block. Production retains its DXF control, station and shipment target. Help links carry the job and traveler context; packing/departure retain packing-related snippets. Inspector-only accounts keep drawing access without gaining messaging or production permissions. This layout does not change operation readiness, quantities, inspection requirements or shipping checks.
+
+## Finding Start, Pause and Stop
+
+Open a ready traveler from Today / Shop Floor. **Start / pause / stop controls** in the job header jumps to the station controls. Start appears before a session begins; Pause and Stop remain visible above completion checks during your session, and Resume appears when paused. Choose a reason before pausing/stopping. Stop releases the station without completing the operation. Another operator’s active session, inspection/packing-only work, unreleased jobs and holds retain their existing restrictions. Admin-only access remains read-only for station work; the Operator role is needed to execute it.

@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+(async()=>{const input=JSON.parse(require('fs').readFileSync(0,'utf8'));const browser=await chromium.launch(process.env.PR_BROWSER_EXECUTABLE?{executablePath:process.env.PR_BROWSER_EXECUTABLE}:{});
+try{const context=await browser.newContext({viewport:{width:768,height:1024},hasTouch:true});await context.addCookies([{name:'session',value:input.cookie,url:input.base}]);const page=await context.newPage();
+await page.goto(input.base+'/shop-floor/work/'+input.code);await page.getByRole('link',{name:'Start / pause / stop controls ↓',exact:true}).click();
+await page.getByRole('button',{name:'Start work',exact:true}).click();await page.getByRole('heading',{name:'Work in progress',exact:true}).waitFor();
+const stop=page.getByRole('button',{name:'Stop — not finished',exact:true});assert.ok(await stop.isVisible());assert.equal(await stop.evaluate(el=>Boolean(el.closest('details:not([open])'))),false);
+await page.locator('.pause-drawer select[name=reason]').selectOption('Break');await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('heading',{name:'Paused',exact:true}).waitFor();
+await page.getByRole('button',{name:'Resume work',exact:true}).click();await page.getByRole('heading',{name:'Work in progress',exact:true}).waitFor();
+await page.locator('.pause-drawer select[name=reason]').selectOption('Shift end');await page.getByRole('button',{name:'Stop — not finished',exact:true}).click();await page.getByRole('button',{name:'Start work',exact:true}).waitFor();
+assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});
