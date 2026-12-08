@@ -24,27 +24,28 @@ def require_first_piece(conn,tenant,tid,op):
     if not first_piece_passed(conn,tenant,tid,op):abort(409,'First-piece approval is required at the assigned station before production. Open the Job Plan.')
 
 
-def evidence(conn,tenant,tid,key,event,unit=None,passing=True):
+def evidence(conn,tenant,tid,key,event,unit=None,passing=True,form=None):
+    form=request.form if form is None else form
     p=current(conn,tenant,tid)
     if not p:return
     step=p['data']['operations'].get(str(key)) if isinstance(key,int) else p['data'][key]
     if not step:return
     if isinstance(key,int):require_first_piece(conn,tenant,tid,key)
     elif not conn.execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,step['station_id'])).fetchone():abort(409,'The planned final-stage station is inactive. Contact Admin.')
-    value=request.form.get('plan_evidence','').strip()
-    if key=='inspection' and request.form.get('touch_inspection')=='yes':
+    value=form.get('plan_evidence','').strip()
+    if key=='inspection' and form.get('touch_inspection')=='yes':
         from .inspection_policy import touch_evidence
         value=touch_evidence(conn,tenant,tid)
-    if key=='packing' and request.form.get('touch_packing')=='yes':
+    if key=='packing' and form.get('touch_packing')=='yes':
         from .fulfillment import packing_evidence
-        value=packing_evidence(conn,tenant,tid)
-    if key=='shipping' and request.form.get('touch_departure')=='yes':
+        value=packing_evidence(conn,tenant,tid,form)
+    if key=='shipping' and form.get('touch_departure')=='yes':
         from .fulfillment import departure_evidence
-        value=departure_evidence(conn,tenant,tid)
-    if key=='shipping' and request.form.get('touch_manifest')=='yes':
+        value=departure_evidence(conn,tenant,tid,form)
+    if key=='shipping' and form.get('touch_manifest')=='yes':
         from .shipping import manifest_evidence
         value=manifest_evidence(conn,tenant,tid)
-    choice=request.form.get('verification_result')
+    choice=form.get('verification_result')
     if choice is not None:
         choices={'checks_passed':'All listed checks passed; operator confirmed no measured values required','measurements':'Checks passed; measured results','recorded':'Checks passed; identified check sheet','other':'Other verification'}
         if not isinstance(key,int) or choice not in choices:abort(400,'Choose a verification result.')

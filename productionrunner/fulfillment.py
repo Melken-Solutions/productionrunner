@@ -24,11 +24,12 @@ def packing_checks(conn,tenant,tid):
     return plan,checks
 
 
-def packing_evidence(conn,tenant,tid):
+def packing_evidence(conn,tenant,tid,form=None):
+    form=request.form if form is None else form
     plan,checks=packing_checks(conn,tenant,tid)
-    if request.form.get('packing_plan_id')!=str(plan['id'] if plan else 0):abort(409,'The packing plan changed. Reload and review it.')
-    if any(request.form.get(f'packing_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve all packing checks before confirming packed.')
-    return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=request.form.get('notes','').strip()))
+    if form.get('packing_plan_id')!=str(plan['id'] if plan else 0):abort(409,'The packing plan changed. Reload and review it.')
+    if any(form.get(f'packing_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve all packing checks before confirming packed.')
+    return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=form.get('notes','').strip()))
 
 
 def departure_checks(conn,tenant,tid):
@@ -39,11 +40,75 @@ def departure_checks(conn,tenant,tid):
     return plan,checks
 
 
-def departure_evidence(conn,tenant,tid):
+def departure_evidence(conn,tenant,tid,form=None):
+    form=request.form if form is None else form
     plan,checks=departure_checks(conn,tenant,tid)
-    if request.form.get('departure_plan_id')!=str(plan['id'] if plan else 0):abort(409,'The departure plan changed. Reload and review it.')
-    if any(request.form.get(f'departure_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve every departure check before recording departure.')
-    return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=request.form.get('notes','').strip()))
+    if form.get('departure_plan_id')!=str(plan['id'] if plan else 0):abort(409,'The departure plan changed. Reload and review it.')
+    if any(form.get(f'departure_check_{i}')!='pass' for i in range(len(checks))):abort(400,'Resolve every departure check before recording departure.')
+    return json.dumps(dict(checks=[dict(check=item,result='pass') for item in checks],notes=form.get('notes','').strip()))
+
+def record_movement(conn,tenant,user,ticket,kind,form,now,event,*,notes='',destination='',reference='',method=''):
+    """Shared quantity/evidence ledger write; caller owns authorization, lock and dispatch gate."""
+    ticket_id=ticket['id']
+    state=progress(conn,tenant,ticket)
+    touch_pack=kind=='pack' and form.get('touch_packing')=='yes'
+    touch_depart=kind=='depart' and form.get('touch_departure')=='yes'
+    from .lots import pending_checks
+    if pending_checks(conn,tenant,ticket_id,form.getlist('unit_id'),kind):
+        abort(409, 'Complete the required checkpoints for the selected lots and stage first.')
+    if touch_depart:
+        departure_result=departure_evidence(conn,tenant,ticket_id,form)
+        notes=notes or 'Departure checks passed; physical departure confirmed.'
+        event(ticket_id,'departure_checks_recorded',departure_result)
+    if touch_pack:
+        pack_evidence=packing_evidence(conn,tenant,ticket_id,form)
+        notes=notes or 'Packing checks passed; physical packing confirmed.'
+        event(ticket_id,'packing_checks_recorded',pack_evidence)
+    from .job_plan import evidence
+    evidence(conn,tenant,ticket_id,'packing' if kind=='pack' else 'shipping',event,form=form)
+    selected = form.getlist('unit_id')
+    serial_names = []
+    if state['serial']:
+        if not selected or len(set(selected)) != len(selected):
+            abort(400, 'Select distinct serial units.')
+        for uid in selected:
+            unit = conn.execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? AND id=?', (tenant, ticket_id, uid)).fetchone()
+            if not unit:
+                abort(404)
+            if unit['state'] != 'accepted':
+                abort(409, 'Only accepted serial units can be packed or depart.')
+            done = {r[0] for r in conn.execute('SELECT kind FROM fulfillment_active_units WHERE tenant_id=? AND unit_id=?', (tenant, uid))}
+            if kind in done or (kind == 'depart' and 'pack' not in done):
+                abort(409, 'Unit already recorded or not yet packed.')
+            serial_names.append(unit['serial'])
+        from .lots import quantity as lot_quantity
+        quantity = sum(lot_quantity(conn,tenant,uid) for uid in selected)
+    else:
+        if selected:
+            abort(400, 'Batch tickets use quantities, not serial travelers.')
+        try:
+            quantity = int(form.get('quantity', ''))
+        except ValueError:
+            abort(400, 'Enter a whole quantity.')
+        if ticket['state'] != 'accepted':
+            abort(409, 'Batch inspection must pass before packing or departure.')
+    limit = state['available'] if kind == 'pack' else state['waiting']
+    if not 1 <= quantity <= limit:
+        abort(409, 'Quantity exceeds accepted/unpacked or packed/undeparted units.')
+    stamp = now()
+    record = conn.execute('INSERT INTO fulfillment_records(tenant_id,ticket_id,kind,quantity,destination,reference,method,notes,serials,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', (tenant, ticket_id, kind, quantity, destination, reference, method, notes, json.dumps(serial_names), user, stamp))
+    for uid in selected:
+        conn.execute('INSERT INTO fulfillment_unit_entries VALUES(?,?,?,?,?)', (tenant, ticket_id, record.lastrowid, uid, kind))
+    event(ticket_id, 'units_packed' if kind == 'pack' else 'units_departed', json.dumps(dict(record_id=record.lastrowid, quantity=quantity, serials=serial_names, destination=destination, reference=reference, method=method, notes=notes)))
+    if selected:
+        # The existing link table permits one unit per event; keep each unit's history explicit.
+        for uid, serial in zip(selected, serial_names):
+            unit_event_id = event(ticket_id, 'unit_packed' if kind == 'pack' else 'unit_departed', json.dumps(dict(record_id=record.lastrowid, unit_id=uid, serial=serial, destination=destination, reference=reference)))
+            conn.execute('INSERT INTO unit_event_links VALUES(?,?,?,?)', (tenant, ticket_id, uid, unit_event_id))
+    if kind == 'depart' and state['departed'] + quantity == ticket['quantity']:
+        event(ticket_id, 'delivery_closed', 'All requested units physically departed; production acceptance remains preserved.')
+    conn.execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,ticket_id))
+    return record.lastrowid
 
 def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
     @app.context_processor
@@ -245,61 +310,7 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
                 guard_departure(db(),g.tenant['id'],{ticket_id:0})
             if kind=='depart' and db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(g.tenant['id'],ticket_id)).fetchone():
                 abort(409,'Dispatch boxed goods from their shipping manifest so labels and quantities stay matched.')
-            pending = db().execute('SELECT stage FROM fulfillment_checks c WHERE tenant_id=? AND ticket_id=? AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id)', (g.tenant['id'], ticket_id)).fetchall()
-            from .lots import pending_checks
-            if pending_checks(db(),g.tenant['id'],ticket_id,request.form.getlist('unit_id'),kind):
-                abort(409, 'Complete the required checkpoints for the selected lots and stage first.')
-            if touch_depart:
-                departure_result=departure_evidence(db(),g.tenant['id'],ticket_id)
-                notes=notes or 'Departure checks passed; physical departure confirmed.'
-                event(ticket_id,'departure_checks_recorded',departure_result)
-            if touch_pack:
-                pack_evidence=packing_evidence(db(),g.tenant['id'],ticket_id)
-                notes=notes or 'Packing checks passed; physical packing confirmed.'
-                event(ticket_id,'packing_checks_recorded',pack_evidence)
-            from .job_plan import evidence
-            evidence(db(),g.tenant['id'],ticket_id,'packing' if kind=='pack' else 'shipping',event)
-            selected = request.form.getlist('unit_id')
-            serial_names = []
-            if state['serial']:
-                if not selected or len(set(selected)) != len(selected):
-                    abort(400, 'Select distinct serial units.')
-                for uid in selected:
-                    unit = db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? AND id=?', (g.tenant['id'], ticket_id, uid)).fetchone()
-                    if not unit:
-                        abort(404)
-                    if unit['state'] != 'accepted':
-                        abort(409, 'Only accepted serial units can be packed or depart.')
-                    done = {r[0] for r in db().execute('SELECT kind FROM fulfillment_active_units WHERE tenant_id=? AND unit_id=?', (g.tenant['id'], uid))}
-                    if kind in done or (kind == 'depart' and 'pack' not in done):
-                        abort(409, 'Unit already recorded or not yet packed.')
-                    serial_names.append(unit['serial'])
-                from .lots import quantity as lot_quantity
-                quantity = sum(lot_quantity(db(),g.tenant['id'],uid) for uid in selected)
-            else:
-                if selected:
-                    abort(400, 'Batch tickets use quantities, not serial travelers.')
-                try:
-                    quantity = int(request.form.get('quantity', ''))
-                except ValueError:
-                    abort(400, 'Enter a whole quantity.')
-                if ticket['state'] != 'accepted':
-                    abort(409, 'Batch inspection must pass before packing or departure.')
-            limit = state['available'] if kind == 'pack' else state['waiting']
-            if not 1 <= quantity <= limit:
-                abort(409, 'Quantity exceeds accepted/unpacked or packed/undeparted units.')
-            stamp = now()
-            record = db().execute('INSERT INTO fulfillment_records(tenant_id,ticket_id,kind,quantity,destination,reference,method,notes,serials,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', (g.tenant['id'], ticket_id, kind, quantity, destination, reference, method, notes, json.dumps(serial_names), g.user['id'], stamp))
-            for uid in selected:
-                db().execute('INSERT INTO fulfillment_unit_entries VALUES(?,?,?,?,?)', (g.tenant['id'], ticket_id, record.lastrowid, uid, kind))
-            event(ticket_id, 'units_packed' if kind == 'pack' else 'units_departed', json.dumps(dict(record_id=record.lastrowid, quantity=quantity, serials=serial_names, destination=destination, reference=reference, method=method, notes=notes)))
-            if selected:
-                # The existing link table permits one unit per event; keep each unit's history explicit.
-                for uid, serial in zip(selected, serial_names):
-                    unit_event_id = event(ticket_id, 'unit_packed' if kind == 'pack' else 'unit_departed', json.dumps(dict(record_id=record.lastrowid, unit_id=uid, serial=serial, destination=destination, reference=reference)))
-                    db().execute('INSERT INTO unit_event_links VALUES(?,?,?,?)', (g.tenant['id'], ticket_id, uid, unit_event_id))
-            if kind == 'depart' and state['departed'] + quantity == ticket['quantity']:
-                event(ticket_id, 'delivery_closed', 'All requested units physically departed; production acceptance remains preserved.')
-            touch(ticket_id)
-        if touch_pack or touch_depart:return redirect(url_for('delivery_receipt',ticket_id=ticket_id,record_id=record.lastrowid))
+            record_id=record_movement(db(),g.tenant['id'],g.user['id'],ticket,kind,request.form,now,event,
+                notes=notes,destination=destination,reference=reference,method=method)
+        if touch_pack or touch_depart:return redirect(url_for('delivery_receipt',ticket_id=ticket_id,record_id=record_id))
         return redirect(url_for('delivery_detail',ticket_id=ticket_id))

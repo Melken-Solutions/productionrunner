@@ -285,6 +285,11 @@ def register_shipping(app, db, roles_required, now, event):
             if not entries:abort(409,'Empty shipment.')
             groups={}
             for box in entries:groups.setdefault(box['ticket_id'],[]).append(box)
+            if request.form.get('pack_group'):
+                from .group_fulfillment import validate_manifest_selection
+                try:group_id=int(request.form['pack_group'])
+                except ValueError:abort(400,'Invalid packing group.')
+                validate_manifest_selection(db(),g.tenant['id'],group_id,request.form.getlist('job'),{tid:sum(b['quantity'] for b in batch) for tid,batch in groups.items()})
             from .pack_groups import guard_departure
             guard_departure(db(),g.tenant['id'],{tid:sum(b['quantity'] for b in batch) for tid,batch in groups.items()},load['destination_id'])
             for tid,group in groups.items():
@@ -321,6 +326,10 @@ def register_shipping(app, db, roles_required, now, event):
                     db().execute('INSERT INTO unit_event_links VALUES(?,?,?,?)',(g.tenant['id'],tid,u['id'],eid))
                 if state['departed']+quantity==ticket['quantity']:event(tid,'delivery_closed','All requested units physically departed via shipping manifest.')
                 db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],tid))
+            if request.form.get('pack_group'):
+                records=[dict(r) for r in db().execute('SELECT d.ticket_id,d.record_id,f.quantity FROM shipping_departures d JOIN fulfillment_records f ON f.tenant_id=d.tenant_id AND f.id=d.record_id WHERE d.tenant_id=? AND d.load_id=?',(g.tenant['id'],lid))]
+                db().execute('INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],g.user['id'],'pack_group_movement','user:'+str(g.user['id']),json.dumps(dict(group_id=group_id,kind='depart',records=records,reference=load['reference'])),now()))
             db().execute("UPDATE shipping_loads SET state='departed',version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],lid))
             log('shipment_departed',dict(notes=notes,reference=load['reference'],box_ids=[b['id'] for b in entries]),lid)
+        if request.form.get('pack_group'):return redirect(url_for('pack_group_detail',group_id=int(request.form['pack_group'])))
         return redirect(url_for('shipping_detail',lid=lid))

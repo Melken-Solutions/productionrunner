@@ -244,6 +244,8 @@ def create_app(config=None):
     register_shipping(app, db, roles_required, now, event)
     from .pack_groups import register as register_pack_groups
     register_pack_groups(app, db, roles_required, now, event)
+    from .group_fulfillment import register as register_group_fulfillment
+    register_group_fulfillment(app,db,roles_required,now,event)
     from .inspection_policy import register as register_inspection_policy
     register_inspection_policy(app,db,roles_required,now,lock_ticket)
     from .serials import create_units, units_for, register_serials

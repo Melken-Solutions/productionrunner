@@ -47,7 +47,7 @@ def guard_departure(conn, tenant, quantities, destination_id=None):
             checked.add(group['id'])
             current = status(conn,tenant,group)
             if destination_id != group['destination_id']:
-                abort(409,'Pack-together jobs must depart on one shipping manifest to their approved destination. Open Pack together.')
+                abort(409,'Open Pack together to confirm these jobs shipped together to their approved destination, or use their shared shipping manifest.')
             if not current['ready']:
                 abort(409,'Pack together: related job quantities are not all packed and ready. Ask planning before a partial shipment.')
             for m in current['members']:
@@ -147,7 +147,8 @@ def register(app, db, roles_required, now, event):
     def pack_group_detail(group_id):
         group=groups(db(),g.tenant['id']).get(group_id)
         if not group:abort(404)
-        return render_template('pack_group.html',group=group,state=status(db(),g.tenant['id'],group),reasons=REASONS)
+        from .group_fulfillment import workspace
+        return render_template('pack_group.html',group=group,reasons=REASONS,**workspace(db(),g.tenant['id'],group))
 
     @app.post('/pack-together/<int:group_id>/release')
     @roles_required('planner','admin')

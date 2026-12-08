@@ -154,3 +154,39 @@ def test_bulk_hot_filtered_selection_and_request_queue(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_group_pack_and_depart_in_two_actions_on_tablet(app):
+    from test_group_fulfillment import ready_group
+    from test_workflow import rows
+    c,a,b,gid=ready_group(app)
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/group_fulfillment.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,gid=gid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        assert len(rows(app,"SELECT * FROM fulfillment_records WHERE kind='pack'"))==2
+        assert len(rows(app,"SELECT * FROM fulfillment_records WHERE kind='depart'"))==2
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_group_ready_manifest_departure_uses_one_tablet_action(app):
+    from test_group_fulfillment import ready_group
+    from test_shipping import box,action,upload
+    from test_workflow import rows
+    c,a,b,gid=ready_group(app)
+    ba=box(app,c,a);bb=box(app,c,b)
+    assert post(c,'/shipping',box_id=str(ba)).status_code==302
+    assert action(app,c,1,'add',box_id=str(bb)).status_code==302
+    assert action(app,c,1,'request').status_code==302
+    sign_in(c,'planner');assert upload(app,c,1).status_code==302
+    sign_in(c,'operator')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/group_fulfillment.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,gid=gid,manifest=True)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        assert len(rows(app,"SELECT * FROM fulfillment_records WHERE kind='depart'"))==2
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
