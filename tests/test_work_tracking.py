@@ -208,3 +208,63 @@ def test_different_operator_station_start_race(app):
         b=pool.submit(act,app,c2,tid2,'start')
         assert sorted([a.result().status_code,b.result().status_code])==[302,409]
     assert len(rows(app,'SELECT * FROM work_sessions'))==1
+
+
+def second_station_job(app,c):
+    from test_workflow import create_ticket
+    sign_in(c,'planner')
+    path=create_ticket(c,legacy=False).location
+    tid=path.split('/')[-1]
+    for op in rows(app,'SELECT * FROM operations WHERE ticket_id=?',(tid,)):
+        assert assign(app,c,path,op,1).status_code==302
+    assert release(app,c,path).status_code==302
+    sign_in(c,'operator')
+    return tid
+
+
+def test_pause_frees_station_and_resume_rechecks_occupancy(app):
+    c,tid,code,ops=setup(app)
+    other=second_station_job(app,c)
+    assert act(app,c,code,'start').status_code==302
+    advance(app,10)
+    assert act(app,c,code,'pause',reason='HOT priority change').status_code==302
+    paused=rows(app,'SELECT MAX(id) FROM work_events')[0][0]
+    assert b'Pause frees this station' in c.get('/work/'+code).data
+    assert act(app,c,other,'start',mode='machine').status_code==302
+    advance(app,5)
+    before=len(rows(app,'SELECT * FROM work_events'))
+    # Even an unattended job occupies the station and blocks resumption.
+    response=act(app,c,code,'resume',session_version=str(paused))
+    assert response.status_code==409 and b'station is working on another job' in response.data
+    assert len(rows(app,'SELECT * FROM work_events'))==before
+    assert act(app,c,other,'stop').status_code==302
+    assert act(app,c,code,'resume',session_version=str(paused)).status_code==302
+    advance(app,10)
+    assert act(app,c,code,'stop').status_code==302
+    data=intervals(app)
+    assert sum(r['seconds'] for r in data if r['ticket_id']==tid and r['category']=='production')==1200
+    assert sum(r['seconds'] for r in data if r['ticket_id']==tid and r['category']=='pause')==300
+    assert not rows(app,'SELECT * FROM operations WHERE completed_by IS NOT NULL')
+    # Corrections must not move active work back into the HOT job's station time.
+    resume=rows(app,"SELECT * FROM work_events WHERE action='resume'")[0]
+    sign_in(c,'admin')
+    assert post(c,'/admin/work/sessions/1',action='correct',event_id=resume['id'],version='0',effective_at='2030-01-01T12:12:00+00:00',reason='Overlaps HOT work').status_code==409
+    assert not rows(app,'SELECT * FROM work_time_corrections')
+
+
+def test_paused_resume_and_new_start_race_reserve_station_once(app):
+    c,tid,code,ops=setup(app)
+    other=second_station_job(app,c)
+    assert act(app,c,code,'start').status_code==302
+    advance(app,5)
+    assert act(app,c,code,'pause').status_code==302
+    paused=rows(app,'SELECT MAX(id) FROM work_events')[0][0]
+    c2=app.test_client();sign_in(c2,'operator')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        resumed=pool.submit(act,app,c,code,'resume',session_version=str(paused))
+        started=pool.submit(act,app,c2,other,'start')
+        assert sorted([resumed.result().status_code,started.result().status_code])==[302,409]
+    from productionrunner.work_tracking import open_sessions
+    with sqlite3.connect(app.config['DATABASE']) as conn:
+        conn.row_factory=sqlite3.Row
+        assert len([s for s in open_sessions(conn,1) if s['action']!='pause'])==1

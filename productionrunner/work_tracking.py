@@ -67,18 +67,18 @@ def intervals(conn,tenant,stamp):
 def validate_timeline(conn,tenant,stamp):
     groups={}
     for row in ledger(conn,tenant):groups.setdefault(row['id'],[]).append(row)
-    reservations=[]
     for events in groups.values():
         times=[instant(e['effective_at']) for e in events]
         if times!=sorted(times) or any(t>instant(stamp) for t in times):abort(409,'Corrected times must stay chronological and cannot be in the future.')
-        reservations.append((events[0]['station_id'],times[0],times[-1] if events[-1]['action'] in {'stop','finish'} else instant(stamp),events[0]['id']))
     def no_overlap(items):
         ends={}
         for resource,start,end,sid in sorted(items,key=lambda x:(x[0],x[1],x[2])):
             if start==end:continue
             if resource in ends and start<ends[resource]:abort(409,'Corrected time overlaps another station reservation or attended operator session.')
             ends[resource]=end
-    no_overlap(reservations)
+    # Paused time remains in the ledger, but does not occupy the station.
+    active_intervals=[r for r in intervals(conn,tenant,stamp) if r['category']!='pause']
+    no_overlap([(r['station_id'],r['start'],r['end'],r['id']) for r in active_intervals])
     no_overlap([(r['actor_id'],r['start'],r['end'],r['id']) for r in intervals(conn,tenant,stamp) if r['category'] in {'setup','production'}])
 
 
@@ -162,7 +162,7 @@ def register_work_tracking(app,db,roles_required,now,event):
                     if reason not in reasons():abort(400,'Choose an interruption reason.')
                 if action=='start':
                     if active:abort(409,'This operation already has a station session.')
-                    if any(s['station_id']==a['station_id'] for s in sessions):abort(409,'This station is reserved. Stop its other session first.')
+                    if any(s['station_id']==a['station_id'] and s['action']!='pause' for s in sessions):abort(409,'This station is working on another job. Pause or stop that job first.')
                     mode=request.form.get('mode')
                     from .job_plan import require_first_piece
                     if mode!='setup':require_first_piece(db(),g.tenant['id'],ticket['id'],op['id'])
@@ -177,6 +177,7 @@ def register_work_tracking(app,db,roles_required,now,event):
                         from .job_plan import require_first_piece
                         if active['mode']!='setup':require_first_piece(db(),g.tenant['id'],ticket['id'],op['id'])
                         if active['action']!='pause':abort(409,'Only paused work can resume.')
+                        if any(s['id']!=active['id'] and s['station_id']==active['station_id'] and s['action']!='pause' for s in sessions):abort(409,'This station is working on another job. Pause or stop that job before resuming.')
                         if active['mode']!='machine' and any(s['action']!='pause' and s['mode']!='machine' and s['actor_id']==g.user['id'] for s in sessions):abort(409,'Pause or stop your other attended session first.')
                     elif action in {'pause','stop'}:
                         if active['actor_id']!=g.user['id']:abort(403,'Only the current operator can pause/stop. An admin can stop abandoned sessions.')
