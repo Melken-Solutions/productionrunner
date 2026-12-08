@@ -190,3 +190,33 @@ def test_group_ready_manifest_departure_uses_one_tablet_action(app):
         assert len(rows(app,"SELECT * FROM fulfillment_records WHERE kind='depart'"))==2
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_tablet_drawing_viewer_zoom_pages_rotation_and_return(app):
+    from test_parts import add_part
+    from test_workflow import create_ticket
+    # A real two-page vector PDF, unlike the header-only upload validation fixture.
+    objects=[b'<< /Type /Catalog /Pages 2 0 R >>',b'<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>']
+    for content in (5,6):
+        objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents {content} 0 R >>'.encode())
+    for label in ('DOOR STRIKE - REV A','DETAIL - PAGE TWO'):
+        stream=f'BT /F1 24 Tf 50 730 Td ({label}) Tj ET 50 300 400 300 re S 250 450 30 30 re S'.encode()
+        objects.append(b'<< /Length '+str(len(stream)).encode()+b' >>\nstream\n'+stream+b'\nendstream')
+    objects.append(b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+    pdf=b'%PDF-1.4\n';offsets=[]
+    for i,obj in enumerate(objects,1):
+        offsets.append(len(pdf));pdf+=str(i).encode()+b' 0 obj\n'+obj+b'\nendobj\n'
+    offset=len(pdf)
+    pdf+=b'xref\n0 8\n0000000000 65535 f \n'+b''.join(f'{p:010d} 00000 n \n'.encode() for p in offsets)
+    pdf+=f'trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF'.encode()
+    c=app.test_client();sign_in(c,'planner')
+    pid=add_part(c,data=pdf).location.split('/')[-1]
+    tid=create_ticket(c,part_revision_id=pid).location.split('/')[-1]
+    sign_in(c,'operator')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/drawing_viewer.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,tid=tid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

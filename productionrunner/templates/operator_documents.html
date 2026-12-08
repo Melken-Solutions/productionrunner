@@ -2,7 +2,9 @@
 {% set operator_drawing=drawing_for(ticket) %}
 <nav class="operator-documents" aria-label="Job documents">
 {% if operator_drawing %}
-<a class="button secondary" href="{{ url_for('drawing',part_id=operator_drawing.id) }}" target="_blank" rel="noopener">Open drawing · {{ ticket.pn }} · Rev {{ ticket.revision }} ↗</a>
+<a class="button drawing-primary" data-open-drawing href="{{ url_for('drawing',part_id=operator_drawing.id) }}" target="_blank" rel="noopener">Open drawing · {{ ticket.pn }} · Rev {{ ticket.revision }} ↗</a>
 {% if operator_show_dxf|default(false) and dxf_for(operator_drawing.id) %}<form method="post" action="{{ url_for('download_dxf',part_id=operator_drawing.id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="secondary">Download DXF</button></form>{% endif %}
 {% else %}<p>No drawing attached to this job.</p>{% endif %}
 </nav>
+
+{% if operator_drawing %}{% include "drawing_viewer.html" %}{% endif %}
