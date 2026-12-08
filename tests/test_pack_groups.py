@@ -99,3 +99,62 @@ def test_cancelled_sibling_needs_planner_attention(app):
     assert b'Needs planner attention' in c.get(r.location).data
     assert move(app,c,a,'pack').status_code==302
     assert move(app,c,a,'depart').status_code==409
+
+
+def setup_missing_plans(app):
+    from productionrunner.database import connect
+    c,a,b,data=setup_group(app)
+    with connect(app.config['DATABASE']) as conn:
+        conn.execute('DELETE FROM shipping_plans WHERE tenant_id=1')
+        conn.commit()
+    return c,a,b,data
+
+
+def test_group_creates_missing_shipping_plans_atomically(app):
+    c,a,b,data=setup_missing_plans(app)
+    sign_in(c,'planner')
+    data.update(destination_id='1',purpose='order',method='fedex',label_owner='planner')
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==302
+    plans=rows(app,'SELECT * FROM shipping_plans')
+    assert len(plans)==2
+    assert all(p['destination_id']==1 and p['method']=='fedex' for p in plans)
+    assert len(rows(app,"SELECT id FROM events WHERE action='shipping_plan_saved' AND detail LIKE '%Pack-together planning%'"))==2
+    assert b'Plan pack-together shipment' in c.get(f'/tickets/{a}/plan').data
+
+
+def test_new_destination_admin_only_and_failed_group_rolls_back(app):
+    c,a,b,data=setup_missing_plans(app)
+    data.update(destination_id='new',destination_name='New customer',destination_address='456 Customer Lane',purpose='order',method='parcel',label_owner='planner')
+    sign_in(c,'planner')
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==403
+    sign_in(c,'admin')
+    data['quantity_'+b]='9999'
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==400
+    assert len(rows(app,'SELECT id FROM shipping_destinations'))==1
+    assert not rows(app,'SELECT * FROM shipping_plans')
+    data['quantity_'+b]='1'
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==302
+    assert len(rows(app,'SELECT id FROM shipping_destinations'))==2
+    assert len(rows(app,'SELECT * FROM shipping_plans'))==2
+
+
+def test_existing_plan_conflict_does_not_partially_create_plans(app):
+    c,a,b,data=setup_missing_plans(app)
+    assert post(c,f'/tickets/{b}/shipping',destination_id='1',purpose='stock',method='ltl',label_owner='planner',reason='Existing instructions').status_code==302
+    data.update(destination_id='1',purpose='order',method='fedex',label_owner='planner')
+    r=post(c,f'/tickets/{a}/pack-together',**data)
+    assert r.status_code==409
+    assert b'existing plans are not overwritten' in r.data
+    assert len(rows(app,'SELECT * FROM shipping_plans'))==1
+    assert not rows(app,"SELECT id FROM events WHERE action='shipping_plan_saved' AND detail LIKE '%Pack-together planning%'")
+    data['method']='ltl'
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==302
+    assert rows(app,'SELECT purpose FROM shipping_plans WHERE ticket_id=?',(b,))[0][0]=='stock'
+
+
+def test_group_rejects_missing_or_foreign_destination(app):
+    c,a,b,data=setup_missing_plans(app)
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==400
+    data.update(destination_id='999',purpose='order',method='parcel',label_owner='planner')
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==400
+    assert not rows(app,'SELECT * FROM shipping_plans')

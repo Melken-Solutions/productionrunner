@@ -133,8 +133,8 @@ def test_operator_can_start_pause_resume_and_stop_from_shop_queue(app):
 
 
 def test_pack_together_creation_and_floor_notice_on_tablet(app):
-    from test_pack_groups import setup_group
-    c,a,b,data=setup_group(app)
+    from test_pack_groups import setup_missing_plans
+    c,a,b,data=setup_missing_plans(app)
     server=make_server('127.0.0.1',0,app,threaded=True)
     worker=Thread(target=server.serve_forever,daemon=True);worker.start()
     try:

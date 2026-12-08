@@ -80,6 +80,27 @@ def register(app, db, roles_required, now, event):
                 name=request.form.get('name','').strip()
                 if not 1<=len(name)<=120:abort(400,'Enter a group reference up to 120 characters.')
                 members=[];settings=None
+                destination=request.form.get('destination_id','')
+                purpose=request.form.get('purpose','order')
+                method=request.form.get('method','parcel')
+                owner=request.form.get('label_owner','planner')
+                if destination:
+                    if purpose not in {'stock','order'} or method not in {'parcel','fedex','ltl'} or owner not in {'planner','packing','either'}:
+                        abort(400,'Choose valid shared shipping options.')
+                    if destination=='new':
+                        actor(db(),tenant,g.user['id'],('admin',))
+                        dest_name=request.form.get('destination_name','').strip()
+                        address=request.form.get('destination_address','').strip()
+                        if not 1<=len(dest_name)<=120 or not 1<=len(address)<=1000:abort(400,'Enter the new destination name and full address.')
+                        if db().execute('SELECT 1 FROM shipping_destinations WHERE tenant_id=? AND name=?',(tenant,dest_name)).fetchone():abort(409,'That destination already exists. Select it from the list.')
+                        destination=db().execute('INSERT INTO shipping_destinations(tenant_id,name,address) VALUES(?,?,?)',(tenant,dest_name,address)).lastrowid
+                        log('destination_created',dict(name=dest_name,address=address,reason='Pack-together planning'))
+                    else:
+                        if not destination.isascii() or not destination.isdigit():abort(400,'Choose an approved destination.')
+                        dest=db().execute('SELECT id FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(tenant,destination)).fetchone()
+                        if not dest:abort(400,'Choose an active destination in your organization.')
+                        destination=dest['id']
+                    settings=(destination,method,owner)
                 for tid in sorted(chosen):
                     ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
                     if not ticket:abort(404,'Unknown job.')
@@ -87,9 +108,16 @@ def register(app, db, roles_required, now, event):
                     if str(ticket['version'])!=request.form.get('version_'+tid):abort(409,'A selected job changed. Reload and review quantities.')
                     if active_for(db(),tenant,tid):abort(409,'A selected job already has an active pack-together group.')
                     plan=db().execute('SELECT p.* FROM shipping_plans p JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE p.tenant_id=? AND p.ticket_id=? AND d.active=1',(tenant,tid)).fetchone()
-                    if not plan:abort(409,'Set an approved shipping destination for each selected job first.')
+                    if not plan:
+                        if not destination:abort(400,'Choose the shared destination and shipping options above to create missing shipping plans.')
+                        if db().execute('SELECT 1 FROM shipping_plans WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone():abort(409,'A selected job has an inactive destination. Correct its shipping plan before grouping.')
+                        if db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(tenant,tid)).fetchone():abort(409,'A boxed job needs its shipping plan reviewed before grouping.')
+                        source=db().execute('SELECT source,source_reference FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone()
+                        db().execute('INSERT INTO shipping_plans VALUES(?,?,?,?,?,?,?,?)',(tenant,tid,destination,purpose,method,owner,source['source'] if source else 'manual',source['source_reference'] if source else ''))
+                        event(tid,'shipping_plan_saved',json.dumps(dict(destination_id=destination,purpose=purpose,method=method,label_owner=owner,reason='Pack-together planning')))
+                        plan=dict(destination_id=destination,method=method,label_owner=owner)
                     key=(plan['destination_id'],plan['method'],plan['label_owner'])
-                    if settings and key!=settings:abort(409,'Related jobs must share destination, shipping method and label responsibility.')
+                    if settings and key!=settings:abort(409,'Job '+tid+' has a different shipping plan. Review its destination, method and label responsibility; existing plans are not overwritten.')
                     settings=key
                     state=progress(db(),tenant,ticket)
                     try: quantity=int(request.form.get('quantity_'+tid,''))
@@ -109,7 +137,10 @@ def register(app, db, roles_required, now, event):
         for t in db().execute('SELECT t.*,d.name AS destination FROM tickets t LEFT JOIN shipping_plans p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id LEFT JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY t.created_at DESC,t.id DESC',(tenant,)):
             state=progress(db(),tenant,t)
             if state['remaining'] and t['id'] not in grouped:candidates.append(dict(t,remaining=state['remaining']))
-        return render_template('pack_together.html',ticket=ticket,candidates=candidates)
+        defaults=db().execute('SELECT * FROM shipping_plans WHERE tenant_id=? AND ticket_id=?',(tenant,ticket_id)).fetchone()
+        if not defaults:
+            defaults=db().execute('SELECT r.* FROM shipping_rules r JOIN intake_requests i ON i.tenant_id=r.tenant_id AND i.source=r.source WHERE i.tenant_id=? AND i.ticket_id=?',(tenant,ticket_id)).fetchone()
+        return render_template('pack_together.html',ticket=ticket,candidates=candidates,defaults=defaults or dict(purpose='order',method='parcel',label_owner='planner'),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(tenant,)).fetchall())
 
     @app.get('/pack-together/<int:group_id>')
     @roles_required()
