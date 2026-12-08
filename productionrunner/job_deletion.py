@@ -14,6 +14,9 @@ SCOPE=json.loads(Path(__file__).with_name('job_deletion_scope.json').read_text()
 def impact(conn,tenant,ticket):
     counts={table:conn.execute('SELECT COUNT(*) FROM '+table+' WHERE '+where,(tenant,ticket['id'])).fetchone()[0] for table,where in SCOPE.items()}
     blocked=[]
+    from .pack_groups import groups
+    if any(any(m['ticket_id']==ticket['id'] for m in group['members']) for group in groups(conn,tenant).values()):
+        blocked.append('This job belongs to a pack-together audit record. Keep its linked shipping history.')
     if any(s['ticket_id']==ticket['id'] for s in open_sessions(conn,tenant)):
         blocked.append('Stop the active or paused station work sessions first.')
     if conn.execute('SELECT 1 FROM return_repairs WHERE tenant_id=? AND (ticket_id=? OR repair_ticket_id=?)',(tenant,ticket['id'],ticket['id'])).fetchone():

@@ -7,6 +7,8 @@ REASONS=('Entry correction','ERP order quantity changed','Customer quantity chan
 
 def blocker(conn,tenant,ticket):
     tid=ticket['id']
+    from .pack_groups import active_for
+    if active_for(conn,tenant,tid):return 'Release the pack-together grouping before changing its required quantities.'
     if ticket['state']!='ready':return 'Production has progressed. Use a controlled disposition instead of changing historical quantities.'
     if ticket['tracking']!='batch' or ticket['serials'] not in ('','[]'):return 'Serialized travelers require a controlled traveler change.'
     for table in ('serial_units','work_sessions','inspections','fulfillment_records','outside_moves','first_piece_results','rework_cases','lot_batch_conversions'):

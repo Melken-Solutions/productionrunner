@@ -15,4 +15,4 @@
   {% if 'operator' in g.roles or 'planner' in g.roles or 'admin' in g.roles %}
   <a class="button secondary" href="{{ url_for('new_job_message',ticket_id=ticket.id,unit=unit.id if unit is defined and unit else '',station=assigned.station_id if assigned is defined and assigned else '',context=operator_message_context|default('')) }}">Ask planner / admin</a>
   {% endif %}
-</section>
+{% include 'pack_group_banner.html' %}</section>

@@ -1,0 +1,136 @@
+"""Audited quantity-specific pack-together instructions using the organization event ledger."""
+import json
+from flask import abort, g, request, render_template, redirect, url_for
+from .fulfillment import progress
+from .intake import actor
+from .production_controls import require_active
+
+REASONS = ('Customer approved partial shipment', 'Urgent delivery approved', 'Related job delayed', 'Grouping correction')
+
+
+def groups(conn, tenant):
+    result = {}
+    for row in conn.execute("SELECT id,action,detail FROM auth_events WHERE tenant_id=? AND action IN ('pack_group_created','pack_group_released') ORDER BY id", (tenant,)):
+        data = json.loads(row['detail'])
+        if row['action'] == 'pack_group_created':
+            result[row['id']] = dict(data, id=row['id'], released=False)
+        elif data['group_id'] in result:
+            result[data['group_id']].update(released=True, reason=data['reason'])
+    return result
+
+
+def active_for(conn, tenant, tid):
+    return [group for group in groups(conn, tenant).values() if not group['released'] and any(m['ticket_id'] == tid for m in group['members']) and not status(conn, tenant, group)['complete']]
+
+
+def status(conn, tenant, group):
+    members = []
+    for m in group['members']:
+        ticket = conn.execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?', (tenant,m['ticket_id'])).fetchone()
+        if not ticket:
+            members.append(dict(m, pn='Unavailable job', remaining=m['quantity'], ready=False, packed=0, accepted=0, blocked=True))
+            continue
+        state = progress(conn,tenant,ticket)
+        remaining = max(0,m['baseline']+m['quantity']-state['departed'])
+        cancelled = bool(conn.execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(tenant,ticket['id'])).fetchone())
+        members.append(dict(m,pn=ticket['pn'],remaining=remaining,ready=not cancelled and state['waiting']>=remaining,
+                            packed=min(remaining,state['waiting']),accepted=min(remaining,max(0,state['accepted']-state['departed'])),blocked=cancelled))
+    return dict(members=members,complete=all(m['remaining']==0 for m in members),ready=all(m['ready'] for m in members),waiting=sum(not m['ready'] for m in members))
+
+
+def guard_departure(conn, tenant, quantities, destination_id=None):
+    """Validate the entire manifest before any departure is written."""
+    checked = set()
+    for tid in quantities:
+        for group in active_for(conn,tenant,tid):
+            if group['id'] in checked: continue
+            checked.add(group['id'])
+            current = status(conn,tenant,group)
+            if destination_id != group['destination_id']:
+                abort(409,'Pack-together jobs must depart on one shipping manifest to their approved destination. Open Pack together.')
+            if not current['ready']:
+                abort(409,'Pack together: related job quantities are not all packed and ready. Ask planning before a partial shipment.')
+            for m in current['members']:
+                if quantities.get(m['ticket_id'],0) < m['remaining']:
+                    abort(409,'Pack together: include every related job quantity on this manifest, or ask planning to approve separate departures.')
+
+
+def register(app, db, roles_required, now, event):
+    def log(action, data):
+        return db().execute('INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',
+            (g.tenant['id'],g.user['id'],action,'user:'+str(g.user['id']),json.dumps(data),now())).lastrowid
+
+    @app.context_processor
+    def context():
+        def summary(ticket):
+            return [dict(group, **status(db(),g.tenant['id'],group)) for group in active_for(db(),g.tenant['id'],ticket['id'])]
+        return dict(pack_groups_for=summary)
+
+    @app.route('/tickets/<ticket_id>/pack-together',methods=['GET','POST'])
+    @roles_required('operator','planner','admin')
+    def pack_together(ticket_id):
+        tenant=g.tenant['id']
+        if request.method=='POST':
+            with db():
+                db().execute('BEGIN IMMEDIATE')
+                actor(db(),tenant,g.user['id'],('planner','admin'))
+                chosen=request.form.getlist('job')
+                if ticket_id not in chosen or not 2<=len(chosen)<=30 or len(set(chosen))!=len(chosen):
+                    abort(400,'Choose this job and at least one related job (up to 30).')
+                name=request.form.get('name','').strip()
+                if not 1<=len(name)<=120:abort(400,'Enter a group reference up to 120 characters.')
+                members=[];settings=None
+                for tid in sorted(chosen):
+                    ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
+                    if not ticket:abort(404,'Unknown job.')
+                    require_active(db(),tenant,tid)
+                    if str(ticket['version'])!=request.form.get('version_'+tid):abort(409,'A selected job changed. Reload and review quantities.')
+                    if active_for(db(),tenant,tid):abort(409,'A selected job already has an active pack-together group.')
+                    plan=db().execute('SELECT p.* FROM shipping_plans p JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE p.tenant_id=? AND p.ticket_id=? AND d.active=1',(tenant,tid)).fetchone()
+                    if not plan:abort(409,'Set an approved shipping destination for each selected job first.')
+                    key=(plan['destination_id'],plan['method'],plan['label_owner'])
+                    if settings and key!=settings:abort(409,'Related jobs must share destination, shipping method and label responsibility.')
+                    settings=key
+                    state=progress(db(),tenant,ticket)
+                    try: quantity=int(request.form.get('quantity_'+tid,''))
+                    except ValueError:abort(400,'Enter whole quantities to pack together.')
+                    if not 1<=quantity<=state['remaining']:abort(400,'Group quantities must fit the remaining quantity on each job.')
+                    members.append(dict(ticket_id=tid,quantity=quantity,baseline=state['departed']))
+                data=dict(name=name,destination_id=settings[0],method=settings[1],label_owner=settings[2],members=members)
+                gid=log('pack_group_created',data)
+                for m in members:
+                    event(m['ticket_id'],'pack_together_created',json.dumps(dict(group_id=gid,**data)))
+                    db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,m['ticket_id']))
+            return redirect(url_for('pack_group_detail',group_id=gid))
+        ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,ticket_id)).fetchone()
+        if not ticket:abort(404)
+        candidates=[]
+        grouped={m['ticket_id'] for group in groups(db(),tenant).values() if not group['released'] and not status(db(),tenant,group)['complete'] for m in group['members']}
+        for t in db().execute('SELECT t.*,d.name AS destination FROM tickets t LEFT JOIN shipping_plans p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id LEFT JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY t.created_at DESC,t.id DESC',(tenant,)):
+            state=progress(db(),tenant,t)
+            if state['remaining'] and t['id'] not in grouped:candidates.append(dict(t,remaining=state['remaining']))
+        return render_template('pack_together.html',ticket=ticket,candidates=candidates)
+
+    @app.get('/pack-together/<int:group_id>')
+    @roles_required()
+    def pack_group_detail(group_id):
+        group=groups(db(),g.tenant['id']).get(group_id)
+        if not group:abort(404)
+        return render_template('pack_group.html',group=group,state=status(db(),g.tenant['id'],group),reasons=REASONS)
+
+    @app.post('/pack-together/<int:group_id>/release')
+    @roles_required('planner','admin')
+    def release_pack_group(group_id):
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            actor(db(),g.tenant['id'],g.user['id'],('planner','admin'))
+            group=groups(db(),g.tenant['id']).get(group_id)
+            if not group:abort(404)
+            if group['released'] or status(db(),g.tenant['id'],group)['complete']:abort(409,'This group is already finished or released.')
+            reason=request.form.get('reason','')
+            if reason not in REASONS:abort(400,'Choose a reason for separate departures.')
+            log('pack_group_released',dict(group_id=group_id,reason=reason))
+            for m in group['members']:
+                event(m['ticket_id'],'pack_together_released',json.dumps(dict(group_id=group_id,reason=reason)))
+                db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],m['ticket_id']))
+        return redirect(url_for('pack_group_detail',group_id=group_id))

@@ -240,6 +240,9 @@ def register_fulfillment(app, db, roles_required, now, lock_ticket, event):
             state = progress(db(), g.tenant['id'], ticket)
             if state['closed']:
                 abort(409, 'All units have already departed.')
+            if kind=='depart':
+                from .pack_groups import guard_departure
+                guard_departure(db(),g.tenant['id'],{ticket_id:0})
             if kind=='depart' and db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(g.tenant['id'],ticket_id)).fetchone():
                 abort(409,'Dispatch boxed goods from their shipping manifest so labels and quantities stay matched.')
             pending = db().execute('SELECT stage FROM fulfillment_checks c WHERE tenant_id=? AND ticket_id=? AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id)', (g.tenant['id'], ticket_id)).fetchall()

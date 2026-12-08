@@ -103,6 +103,8 @@ def register_shipping(app, db, roles_required, now, event):
             with db():
                 lock(('planner','admin'))
                 if db().execute('SELECT 1 FROM shipping_boxes WHERE tenant_id=? AND ticket_id=? AND voided=0',(g.tenant['id'],ticket_id)).fetchone():abort(409,'Shipping plan is frozen while boxes exist.')
+                from .pack_groups import active_for
+                if active_for(db(),g.tenant['id'],ticket_id):abort(409,'Release the pack-together grouping before changing its shipping plan.')
                 dest=db().execute('SELECT id FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],request.form.get('destination_id'))).fetchone()
                 purpose,method,owner=[request.form.get(k) for k in ('purpose','method','label_owner')]
                 if not dest or purpose not in {'stock','order'} or method not in {'parcel','fedex','ltl'} or owner not in {'planner','packing','either'}:abort(400,'Select destination and shipping options.')
@@ -283,6 +285,8 @@ def register_shipping(app, db, roles_required, now, event):
             if not entries:abort(409,'Empty shipment.')
             groups={}
             for box in entries:groups.setdefault(box['ticket_id'],[]).append(box)
+            from .pack_groups import guard_departure
+            guard_departure(db(),g.tenant['id'],{tid:sum(b['quantity'] for b in batch) for tid,batch in groups.items()},load['destination_id'])
             for tid,group in groups.items():
                 from .production_controls import require_active
                 from .job_plan import evidence

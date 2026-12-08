@@ -130,3 +130,15 @@ def test_operator_can_start_pause_resume_and_stop_from_shop_queue(app):
         assert not rows(app,'SELECT * FROM operations WHERE completed_by IS NOT NULL')
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_pack_together_creation_and_floor_notice_on_tablet(app):
+    from test_pack_groups import setup_group
+    c,a,b,data=setup_group(app)
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/pack_groups.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,a=a,b=b)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

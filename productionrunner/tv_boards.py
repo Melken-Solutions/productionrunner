@@ -142,6 +142,12 @@ def register_tv(app,db,roles_required,now):
             from .part_classification import catalog
             part_kinds={(p['pn'],p['revision']):p['value'] for p in catalog(db(),g.tenant['id']).values()}
             for row in rows:row['part_type']=part_kinds.get((row['pn'],row['revision']))
+            from .pack_groups import groups as pack_groups, status as pack_status
+            together={}
+            for group in pack_groups(db(),g.tenant['id']).values():
+                if not group['released'] and not pack_status(db(),g.tenant['id'],group)['complete']:
+                    for member in group['members']:together[member['ticket_id']]=group['name']
+            for row in rows:row['pack_together']=together.get(row['ticket_id'])
             from datetime import datetime,timezone
             today=datetime.now(timezone.utc).date().isoformat()
             summary=dict(jobs=len({r['ticket_id'] for r in rows}),hot=len({r['ticket_id'] for r in rows if r['hot'] is not None}),held=len({r['ticket_id'] for r in rows if r.get('held')}),due=0,shipping=0)

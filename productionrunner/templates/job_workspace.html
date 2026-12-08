@@ -10,6 +10,7 @@
   </div>
   <p>{{ workspace.summary.not_started }} {{ 'awaiting stock pick' if workspace.stock else 'not started' }} · {{ workspace.summary.held }} on hold. Underway counts traveler quantities with recorded work. Still owed includes all unshipped pieces.</p>
   {% if not workspace.summary.consistent %}<p class="alert">Quantities need reconciliation. Review job progress before proceeding.</p>{% endif %}
+  <p><a href="{{ url_for('pack_together',ticket_id=ticket.id) }}">Pack with related jobs</a></p>
   <nav class="job-links" aria-label="Job sections">
     <a href="{{ url_for('job_progress',ticket_id=ticket.id) }}">Progress</a>
     {% if not workspace.stock %}<a href="{{ url_for('job_plan_detail',ticket_id=ticket.id) }}">Plan &amp; route</a>{% endif %}
@@ -18,4 +19,4 @@
     {% if outside_plans(ticket) %}<a href="{{ url_for('outside_detail',ticket_id=ticket.id) }}">Outside processing</a>{% endif %}
     {% if workspace.messages is not none %}<a href="{{ url_for('job_inbox',ticket=ticket.id) }}">Messages · {{ workspace.messages.open }} open{% if workspace.messages.unread %} · {{ workspace.messages.unread }} unread{% endif %}</a><a href="{{ url_for('new_job_message',ticket_id=ticket.id) }}">{{ 'Message floor' if 'planner' in g.roles or 'admin' in g.roles else 'Ask planning' }}</a>{% endif %}
   </nav>
-</section>
+{% include 'pack_group_banner.html' %}</section>

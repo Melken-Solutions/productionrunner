@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% block content %}{% include 'shipment_target.html' %}{% include 'shipment_target_form.html' %}{% include 'repair_reference.html' %}{% include 'intake_reference.html' %}
+{% extends 'base.html' %}{% block content %}{% include 'pack_group_banner.html' %}<p><a class="button secondary" href="{{ url_for('pack_together',ticket_id=ticket.id) }}">Pack with related jobs</a></p>{% include 'shipment_target.html' %}{% include 'shipment_target_form.html' %}{% include 'repair_reference.html' %}{% include 'intake_reference.html' %}
 <p><a href="{{ url_for('ticket_detail',ticket_id=ticket.id) }}">← Job {{ ticket.id }}</a> · <a href="{{ url_for('fulfillment_queue') }}">Packing &amp; dispatch queue</a></p>
 <p><a href="{{ url_for('job_plan_detail',ticket_id=ticket.id) }}">Complete Job Plan</a></p><h1>{{ ticket.pn }} · {{ ticket.revision }} — {{ delivery.status }}</h1>
 {% include 'cancellation.html' %}{% if 'admin' in g.roles or 'planner' in g.roles or 'operator' in g.roles %}<p><a class="button secondary" href="{{ url_for('ticket_shipping',ticket_id=ticket.id) }}">Shipping plan, boxes &amp; labels</a></p>{% endif %}
