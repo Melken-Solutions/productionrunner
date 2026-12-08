@@ -295,6 +295,9 @@ def create_app(config=None):
         from .work_queue import select
         return render_template('index.html', **select(db(),g.tenant['id'],request.args))
 
+    from .bulk_priority import register as register_bulk_priority
+    register_bulk_priority(app,db,roles_required,now,event)
+
     @app.post('/tickets/<ticket_id>/priority')
     @roles_required('planner', 'admin')
     def set_priority(ticket_id):
@@ -309,20 +312,8 @@ def create_app(config=None):
                 if not re.fullmatch(r'[0-9]{1,2}', raw) or not 1 <= int(raw) <= 99:
                     abort(400, 'HOT priority must be a number from 1 to 99 (1 is highest).')
                 priority = int(raw)
-            if priority != ticket['hot_priority']:
-                if priority is None:
-                    db().execute('DELETE FROM ticket_priorities WHERE tenant_id=? AND ticket_id=?', (g.tenant['id'], ticket_id))
-                else:
-                    db().execute('INSERT INTO ticket_priorities(tenant_id,ticket_id,priority,hot_since) VALUES(?,?,?,?) '
-                                 'ON CONFLICT(ticket_id) DO UPDATE SET priority=excluded.priority',
-                                 (g.tenant['id'], ticket_id, priority, now()))
-                db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?', (g.tenant['id'], ticket_id))
-                before = f"HOT {ticket['hot_priority']}" if ticket['hot_priority'] is not None else 'Normal'
-                after = f'HOT {priority}' if priority is not None else 'Normal'
-                event(ticket_id, 'priority_changed', f'{before} → {after}')
-                if ticket['hot_priority'] is None and priority is not None:
-                    from .hot_alerts import emit
-                    emit(db(),g.tenant['id'],ticket_id,event)
+            from .bulk_priority import apply_priority
+            apply_priority(db(),g.tenant['id'],ticket,priority,now,event)
         return redirect(url_for('index'))
 
     @app.get('/scan')
