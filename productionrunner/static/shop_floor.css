@@ -24,3 +24,17 @@
 .operator-stage-quantity strong {display:block;font-size:2rem;}
 .operator-stage-quantity span {display:block;overflow-wrap:anywhere;}
 @media(max-width:600px){.operator-stage-quantity {width:100%;box-sizing:border-box;}}
+
+/* Keep the way out in reach on a scrolled station traveler. */
+.shop-floor .shop-nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:10px;background:#f4f7f8;border:1px solid #d3e0e4;border-radius:14px;box-shadow:0 3px 12px #18354312;align-items:stretch}
+.shop-floor .shop-nav>a,.shop-floor .shop-nav summary{display:flex;align-items:center;justify-content:center;gap:6px;min-height:64px;padding:12px 8px;border:1px solid #b9cfd3;border-radius:10px;background:#e6eff0;color:#164e56;font-size:18px;font-weight:700;text-decoration:none;text-align:center;line-height:1.25;overflow-wrap:anywhere}
+.shop-floor .shop-nav>a:hover,.shop-floor .shop-nav summary:hover{background:#d1e3e5}
+.shop-floor .shop-nav [aria-current=page]{border:2px solid #007477;box-shadow:inset 0 -4px #007477}
+.shop-floor .shop-nav .shop-menu{padding:0;background:transparent;min-width:0}
+.shop-floor .shop-nav summary{height:100%;list-style:none;cursor:pointer}
+.shop-floor .shop-nav summary::-webkit-details-marker{display:none}
+.shop-floor .shop-menu-links{position:absolute;right:0;top:calc(100% + 8px);width:240px;max-width:80vw;max-height:60vh;overflow:auto;padding:8px;background:white;border:1px solid #b9cfd3;border-radius:12px;box-shadow:0 6px 20px #18354326}
+.shop-floor .shop-menu-links a{min-height:56px;display:flex;align-items:center;border-radius:8px}
+.shop-floor #choose-station,.shop-floor #station-controls{scroll-margin-top:110px}
+@media(max-width:600px){.shop-floor .shop-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.shop-floor .shop-nav>a,.shop-floor .shop-nav summary{font-size:16px}.shop-floor #choose-station,.shop-floor #station-controls{scroll-margin-top:190px}}
+@media print{.shop-floor .shop-nav{display:none}}
