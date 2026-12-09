@@ -187,3 +187,84 @@ def test_group_only_prompts_for_destination_when_no_saved_plan(app):
     page=c.get(f'/tickets/{a}/pack-together')
     assert page.status_code==200
     assert page.data.count(b'<select name="destination_id"')==1
+
+
+def edit_data(app, gid, tids, quantity=1):
+    import json
+    events=rows(app,"SELECT id,detail FROM auth_events WHERE action IN ('pack_group_created','pack_group_updated') ORDER BY id")
+    version=next(r[0] for r in reversed(events) if r[0]==gid or json.loads(r[1]).get('group_id')==gid)
+    data=dict(name='Updated shipment',group_version=str(version),job=tids)
+    for t in rows(app,'SELECT id,version FROM tickets'):
+        data['version_'+t[0]]=str(t[1]);data['quantity_'+t[0]]=str(quantity)
+    return data
+
+
+def test_edit_group_add_remove_quantities_and_audit(app):
+    import json
+    c,a,b,data=setup_group(app)
+    r=post(c,f'/tickets/{a}/pack-together',**data);gid=int(r.location.split('/')[-1])
+    _,d=accepted(app);sign_in(c,'planner')
+    page=c.get(r.location+'/edit')
+    assert page.status_code==200 and b'Save group changes' in page.data
+    assert b'Edit group' in c.get(r.location).data
+    change=edit_data(app,gid,[a,b,d],2)
+    assert post(c,r.location+'/edit',**change).status_code==302
+    assert post(c,r.location+'/edit',**change).status_code==409
+    assert rows(app,'SELECT destination_id FROM shipping_plans WHERE ticket_id=?',(d,))[0][0]==1
+    change=edit_data(app,gid,[b,d])
+    assert post(c,r.location+'/edit',**change).status_code==302
+    payload=json.loads(rows(app,"SELECT detail FROM auth_events WHERE action='pack_group_updated' ORDER BY id DESC")[0][0])
+    assert {m['ticket_id'] for m in payload['after']['members']}=={b,d}
+    assert {m['ticket_id'] for m in payload['before']['members']}=={a,b,d}
+    assert b'Updated shipment' in c.get(r.location).data
+    sign_in(c,'admin')
+    assert b'pack-together audit record' in c.get(f'/tickets/{a}/delete').data
+    assert len(rows(app,"SELECT id FROM events WHERE ticket_id=? AND action='pack_together_updated'",(a,)))==2
+
+
+def test_edit_group_preserves_packing(app):
+    c,a,b,data=setup_group(app,quantity=2)
+    r=post(c,f'/tickets/{a}/pack-together',**data);gid=int(r.location.split('/')[-1])
+    assert move(app,c,a,'pack',quantity=2).status_code==302
+    change=edit_data(app,gid,[a,b],1)
+    assert post(c,r.location+'/edit',**change).status_code==409
+    _,d=accepted(app);sign_in(c,'planner')
+    change=edit_data(app,gid,[b,d])
+    assert post(c,r.location+'/edit',**change).status_code==409
+    change=edit_data(app,gid,[a,b,d],2)
+    assert post(c,r.location+'/edit',**change).status_code==302
+    assert len(rows(app,"SELECT id FROM fulfillment_records WHERE kind='pack' AND ticket_id=?",(a,)))==1
+
+
+def test_edit_group_permissions_closed_and_atomic_validation(app):
+    c,a,b,data=setup_group(app)
+    r=post(c,f'/tickets/{a}/pack-together',**data);gid=int(r.location.split('/')[-1])
+    change=edit_data(app,gid,[a,b])
+    sign_in(c,'operator')
+    assert c.get(r.location+'/edit').status_code==403
+    assert post(c,r.location+'/edit',**change).status_code==403
+    sign_in(c,'planner')
+    change['job']=[a,'missing'];assert post(c,r.location+'/edit',**change).status_code==404
+    assert not rows(app,"SELECT id FROM auth_events WHERE action='pack_group_updated'")
+    change['job']=[a,b];change['version_'+b]='-1'
+    assert post(c,r.location+'/edit',**change).status_code==409
+    assert post(c,r.location+'/release',reason='Grouping correction').status_code==302
+    assert post(c,r.location+'/edit',**edit_data(app,gid,[a,b])).status_code==409
+
+
+def test_edit_group_requires_reopen_labels_and_tenant_scope(app):
+    c,a,b,data=setup_group(app)
+    r=post(c,f'/tickets/{a}/pack-together',**data);gid=int(r.location.split('/')[-1])
+    ba=box(app,c,a)
+    assert post(c,'/shipping',box_id=str(ba)).status_code==302
+    assert action(app,c,1,'request').status_code==302
+    change=edit_data(app,gid,[a,b])
+    assert post(c,r.location+'/edit',**change).status_code==409
+    assert action(app,c,1,'reopen',reason='Revise group').status_code==302
+    assert post(c,r.location+'/edit',**edit_data(app,gid,[a,b])).status_code==302
+    runner=app.test_cli_runner()
+    assert runner.invoke(args=['add-tenant','beta','--name','Beta']).exit_code==0
+    assert runner.invoke(args=['set-membership','planner','--tenant','beta','--roles','planner']).exit_code==0
+    sign_in(c,'planner',tenant='beta')
+    assert c.get(r.location+'/edit').status_code==404
+    assert post(c,r.location+'/edit',**change).status_code==404

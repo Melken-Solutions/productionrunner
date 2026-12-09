@@ -17,3 +17,9 @@ This first version does not auto-create cartons/labels, notify by email, or infe
 ## Atomic actions and corrections
 
 Group packing and unboxed group departure reuse the same quantity, checkpoint, inspection and plan-evidence write service as individual job movements. All selected job versions and plan IDs are checked under the serialized write lock. Failure on any job rolls back every record and audit event in the submission. Replays cannot duplicate a packed/shipped quantity. Group history links to individual movement receipts; corrections continue through existing controlled reversal rules, and receipts may represent subsequently reversed records. Shared checks are explicit button attestations rather than another set of per-job taps. No manufacturing or inspection stage is auto-completed.
+
+## Edit an existing group
+
+Planners and admins select **Edit group** on Pack together. Existing jobs are checked and quantities are prefilled. Check additional jobs, uncheck jobs to remove, adjust quantities or the group reference, then select **Save group changes** once. The shared destination and shipping options are reused; existing job plans must match. Keep at least two jobs in the group.
+
+Packed quantities and movement records are preserved. A packed job cannot be removed, or its grouped quantity reduced below what is already packed, until packing is corrected. Reopen a requested or labeled manifest before editing so labels can be reviewed against the revised shipment. Groups with departures, completed groups, and released groups cannot be edited; use a new group for remaining work. Concurrent changes require a reload. Every edit records the previous and updated group and the acting user.

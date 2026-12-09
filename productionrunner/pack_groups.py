@@ -10,10 +10,12 @@ REASONS = ('Customer approved partial shipment', 'Urgent delivery approved', 'Re
 
 def groups(conn, tenant):
     result = {}
-    for row in conn.execute("SELECT id,action,detail FROM auth_events WHERE tenant_id=? AND action IN ('pack_group_created','pack_group_released') ORDER BY id", (tenant,)):
+    for row in conn.execute("SELECT id,action,detail FROM auth_events WHERE tenant_id=? AND action IN ('pack_group_created','pack_group_updated','pack_group_released') ORDER BY id", (tenant,)):
         data = json.loads(row['detail'])
         if row['action'] == 'pack_group_created':
-            result[row['id']] = dict(data, id=row['id'], released=False)
+            result[row['id']] = dict(data, id=row['id'], version=row['id'], released=False)
+        elif row['action'] == 'pack_group_updated' and data['group_id'] in result:
+            result[data['group_id']].update(data['after'], version=row['id'])
         elif data['group_id'] in result:
             result[data['group_id']].update(released=True, reason=data['reason'])
     return result
@@ -66,24 +68,52 @@ def register(app, db, roles_required, now, event):
             return [dict(group, **status(db(),g.tenant['id'],group)) for group in active_for(db(),g.tenant['id'],ticket['id'])]
         return dict(pack_groups_for=summary)
 
+    @app.route('/pack-together/<int:group_id>/edit',methods=['GET','POST'],endpoint='edit_pack_group')
     @app.route('/tickets/<ticket_id>/pack-together',methods=['GET','POST'])
     @roles_required('operator','planner','admin')
-    def pack_together(ticket_id):
+    def pack_together(ticket_id=None, group_id=None):
         tenant=g.tenant['id']
+        def editable_group():
+            actor(db(),tenant,g.user['id'],('planner','admin'))
+            group=groups(db(),tenant).get(group_id)
+            if not group:abort(404)
+            if group['released'] or status(db(),tenant,group)['complete']:
+                abort(409,'This group is already finished or released.')
+            return group
+        group=editable_group() if group_id else None
+        if group:ticket_id=group['members'][0]['ticket_id']
         if request.method=='POST':
             with db():
                 db().execute('BEGIN IMMEDIATE')
                 actor(db(),tenant,g.user['id'],('planner','admin'))
+                group=editable_group() if group_id else None
+                old={m['ticket_id']:m for m in group['members']} if group else {}
+                if group:
+                    if request.form.get('group_version')!=str(group['version']):abort(409,'This group changed. Reload before editing.')
+                    for tid,m in old.items():
+                        t=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
+                        if not t or str(t['version'])!=request.form.get('version_'+tid):abort(409,'A grouped job changed. Reload before editing.')
+                        if progress(db(),tenant,t)['departed']>m['baseline']:abort(409,'This group has departure records. Keep its shipment history and create a new group for remaining work.')
                 chosen=request.form.getlist('job')
-                if ticket_id not in chosen or not 2<=len(chosen)<=30 or len(set(chosen))!=len(chosen):
-                    abort(400,'Choose this job and at least one related job (up to 30).')
+                if (not group and ticket_id not in chosen) or not 2<=len(chosen)<=30 or len(set(chosen))!=len(chosen):
+                    abort(400,'Choose 2 to 30 related jobs.' if group else 'Choose this job and at least one related job (up to 30).')
                 name=request.form.get('name','').strip()
                 if not 1<=len(name)<=120:abort(400,'Enter a group reference up to 120 characters.')
+                if group:
+                    for tid in set(old)|set(chosen):
+                        if db().execute("SELECT 1 FROM shipping_boxes b JOIN shipping_loads s ON s.tenant_id=b.tenant_id AND s.id=b.load_id WHERE b.tenant_id=? AND b.ticket_id=? AND b.voided=0 AND s.state IN ('requested','ready')",(tenant,tid)).fetchone():
+                            abort(409,'Reopen the shipping manifest before changing this group; its labels must match the revised shipment.')
+                    for tid in set(old)-set(chosen):
+                        t=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
+                        if progress(db(),tenant,t)['waiting']:
+                            abort(409,'A removed job is already packed. Correct its packing first, or approve separate departures.')
                 members=[];settings=None
                 destination=request.form.get('destination_id','')
                 purpose=request.form.get('purpose','order')
                 method=request.form.get('method','parcel')
                 owner=request.form.get('label_owner','planner')
+                if group:
+                    destination=str(group['destination_id']);method=group['method'];owner=group['label_owner']
                 if destination:
                     if purpose not in {'stock','order'} or method not in {'parcel','fedex','ltl'} or owner not in {'planner','packing','either'}:
                         abort(400,'Choose valid shared shipping options.')
@@ -106,7 +136,7 @@ def register(app, db, roles_required, now, event):
                     if not ticket:abort(404,'Unknown job.')
                     require_active(db(),tenant,tid)
                     if str(ticket['version'])!=request.form.get('version_'+tid):abort(409,'A selected job changed. Reload and review quantities.')
-                    if active_for(db(),tenant,tid):abort(409,'A selected job already has an active pack-together group.')
+                    if any(x['id']!=group_id for x in active_for(db(),tenant,tid)):abort(409,'A selected job already has an active pack-together group.')
                     plan=db().execute('SELECT p.* FROM shipping_plans p JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE p.tenant_id=? AND p.ticket_id=? AND d.active=1',(tenant,tid)).fetchone()
                     if not plan:
                         if not destination:abort(400,'Choose the shared destination and shipping options above to create missing shipping plans.')
@@ -123,25 +153,33 @@ def register(app, db, roles_required, now, event):
                     try: quantity=int(request.form.get('quantity_'+tid,''))
                     except ValueError:abort(400,'Enter whole quantities to pack together.')
                     if not 1<=quantity<=state['remaining']:abort(400,'Group quantities must fit the remaining quantity on each job.')
-                    members.append(dict(ticket_id=tid,quantity=quantity,baseline=state['departed']))
+                    if tid in old and quantity<min(old[tid]['quantity'],state['waiting']):
+                        abort(409,'Quantity cannot be reduced below the quantity already packed for this group. Correct packing first.')
+                    members.append(dict(ticket_id=tid,quantity=quantity,baseline=old[tid]['baseline'] if tid in old else state['departed']))
                 data=dict(name=name,destination_id=settings[0],method=settings[1],label_owner=settings[2],members=members)
-                gid=log('pack_group_created',data)
-                for m in members:
-                    event(m['ticket_id'],'pack_together_created',json.dumps(dict(group_id=gid,**data)))
-                    db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,m['ticket_id']))
+                if group:
+                    gid=group_id
+                    log('pack_group_updated',dict(group_id=gid,before={k:group[k] for k in data},after=data))
+                else:gid=log('pack_group_created',data)
+                for tid in set(old)|{m['ticket_id'] for m in members}:
+                    event(tid,'pack_together_updated' if group else 'pack_together_created',json.dumps(dict(group_id=gid,**data)))
+                    db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,tid))
             return redirect(url_for('pack_group_detail',group_id=gid))
         ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,ticket_id)).fetchone()
         if not ticket:abort(404)
         candidates=[]
-        grouped={m['ticket_id'] for group in groups(db(),tenant).values() if not group['released'] and not status(db(),tenant,group)['complete'] for m in group['members']}
-        for t in db().execute('SELECT t.*,d.name AS destination FROM tickets t LEFT JOIN shipping_plans p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id LEFT JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY t.created_at DESC,t.id DESC',(tenant,)):
+        grouped={m['ticket_id'] for group in groups(db(),tenant).values() if group['id']!=group_id and not group['released'] and not status(db(),tenant,group)['complete'] for m in group['members']}
+        selected={m['ticket_id']:m for m in group['members']} if group else {}
+        for t in db().execute('SELECT t.*,d.name AS destination FROM tickets t LEFT JOIN shipping_plans p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id LEFT JOIN shipping_destinations d ON d.tenant_id=p.tenant_id AND d.id=p.destination_id WHERE t.tenant_id=? ORDER BY t.created_at DESC,t.id DESC',(tenant,)):
             state=progress(db(),tenant,t)
-            if state['remaining'] and t['id'] not in grouped:candidates.append(dict(t,remaining=state['remaining']))
+            if t['id'] in selected or (state['remaining'] and t['id'] not in grouped and not db().execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(tenant,t['id'])).fetchone()):
+                candidates.append(dict(t,remaining=state['remaining'],selected_quantity=selected[t['id']]['quantity'] if t['id'] in selected else state['remaining']))
+        if group:candidates.sort(key=lambda t: t['id'] not in selected)
         defaults=db().execute('SELECT * FROM shipping_plans WHERE tenant_id=? AND ticket_id=?',(tenant,ticket_id)).fetchone()
         shared_destination=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(tenant,defaults['destination_id'])).fetchone() if defaults else None
         if not defaults:
             defaults=db().execute('SELECT r.* FROM shipping_rules r JOIN intake_requests i ON i.tenant_id=r.tenant_id AND i.source=r.source WHERE i.tenant_id=? AND i.ticket_id=?',(tenant,ticket_id)).fetchone()
-        return render_template('pack_together.html',ticket=ticket,candidates=candidates,shared_destination=shared_destination,defaults=defaults or dict(purpose='order',method='parcel',label_owner='planner'),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(tenant,)).fetchall())
+        return render_template('pack_together.html',editing_group=group,selected=selected,ticket=ticket,candidates=candidates,shared_destination=shared_destination,defaults=defaults or dict(purpose='order',method='parcel',label_owner='planner'),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(tenant,)).fetchall())
 
     @app.get('/pack-together/<int:group_id>')
     @roles_required()
