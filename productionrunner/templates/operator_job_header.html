@@ -11,7 +11,7 @@
     <div class="operator-stage-quantity"><strong>{{ operator_amount }}</strong><span>{{ operator_amount_label }}</span></div>
   </div>
   {% if operator_controls|default(false) and 'operator' in g.roles %}<a class="button" href="#station-controls">Start / pause / stop controls ↓</a>{% endif %}
-  {% include 'operator_documents.html' %}
+  {% include 'variant_summary.html' %}{% include 'operator_documents.html' %}
   {% if 'operator' in g.roles or 'planner' in g.roles or 'admin' in g.roles %}
   <a class="button secondary" href="{{ url_for('new_job_message',ticket_id=ticket.id,unit=unit.id if unit is defined and unit else '',station=assigned.station_id if assigned is defined and assigned else '',context=operator_message_context|default('')) }}">Ask planner / admin</a>
   {% endif %}

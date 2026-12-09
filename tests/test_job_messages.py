@@ -16,7 +16,7 @@ def test_operator_request_planner_reply_and_alerts(app):
  assert post(planner,thread,version='1',action='reply',quick_reply='Checking now',note='').status_code==302
  assert c.get('/messages/unread').json['count']==1
  page=c.get(thread);assert b'Checking now' in page.data and b'data-message-alert' in page.data
- assert b'aria-label="Shop Floor"' in page.data
+ assert b'aria-label="Shop Floor navigation"' in page.data
  assert c.get('/messages/unread').json['count']==0
  assert post(c,thread,version='2',action='resolve').status_code==403
  assert post(planner,thread,version='2',action='resolve').status_code==302

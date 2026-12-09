@@ -71,6 +71,8 @@ def snapshot(conn,tenant,rid,tid,event,original=None):
 
 
 def require_service(conn,tenant,tid):
+    from .part_variants import require_service as variant_service
+    variant_service(conn,tenant,tid)
     m=ticket_material(conn,tenant,tid)
     if not m or not m['spec']['required_service']:return
     last=conn.execute('SELECT id FROM operations WHERE tenant_id=? AND ticket_id=? ORDER BY sequence DESC LIMIT 1',(tenant,tid)).fetchone()

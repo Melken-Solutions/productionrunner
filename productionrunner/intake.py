@@ -9,7 +9,7 @@ from .admin import epoch
 from .request_outside import get_plan, parse as outside_fields, save as save_outside
 
 from . import request_job_plan as request_plan
-from . import custom_fields, request_documents
+from . import custom_fields, request_documents, part_variants
 
 SOURCES = ('manual', 'po', 'erp', 'email', 'smartsheet', 'other')
 EDIT_FIELDS = ('item_type', 'source', 'source_reference', 'requester', 'destination', 'required_date', 'pn', 'revision', 'quantity', 'description')
@@ -36,6 +36,7 @@ def approved_request(conn, tenant, rid, version=None):
         abort(409, 'Request changed. Reopen the approved request before creating its ticket.')
     from .materials import validate_request as validate_material
     validate_material(conn,tenant,rid)
+    part_variants.validate(conn,tenant,rid)
     from .vendors import validate_request as validate_vendor
     validate_vendor(conn,tenant,rid)
     delivery_schedule.validate_request(conn, tenant, row)
@@ -57,6 +58,7 @@ def link_ticket(conn, tenant, user, req, tid, stamp):
     start=production_calendar.request_start(conn,tenant,req['id'])
     if start:
         conn.execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'production_day_planned',?,?)",(tenant,tid,user,json.dumps(dict(unit_id=None,day=start,reason='Scheduled start from production request')),stamp))
+    part_variants.snapshot(conn,tenant,user,req,tid,stamp)
     erp.snapshot(conn,tenant,user,req,tid,stamp)
     delivery_schedule.snapshot(conn,tenant,user,req,tid,stamp)
     custom_fields.snapshot(conn,tenant,req["id"],tid)
@@ -152,7 +154,11 @@ def register_intake(app, db, roles_required, now):
             erp.path_for(erp.settings(db(),g.tenant['id']),erp_data,data['source'])
             erp.save(db(),g.tenant['id'],g.user['id'],rid,erp_data,now())
             from .materials import select_material,save_request
-            material=select_material(db(),g.tenant['id'],request.form)
+            variant=part_variants.collect(db(),g.tenant['id'],data,request.form)
+            material_form=request.form.copy()
+            if variant:material_form['material_id']=str(variant['material_id'])
+            material=select_material(db(),g.tenant['id'],material_form)
+            part_variants.save(db(),g.tenant['id'],g.user['id'],rid,variant,now())
             save_request(db(),g.tenant['id'],rid,material)
             save_outside(db(), g.tenant['id'], rid, outside)
             custom=custom_fields.collect(db(),g.tenant['id'],request.form)
@@ -205,7 +211,11 @@ def register_intake(app, db, roles_required, now):
             schedule=delivery_schedule.parse(request.form,data['quantity'],data['required_date'],previous_schedule)
             before = {key: row[key] for key in EDIT_FIELDS}
             from .materials import select_material,save_request,request_material
-            material=select_material(db(),g.tenant['id'],request.form)
+            previous_variant=part_variants.saved(db(),g.tenant['id'],rid)
+            variant=part_variants.collect(db(),g.tenant['id'],data,request.form,previous_variant)
+            material_form=request.form.copy()
+            if variant:material_form['material_id']=str(variant['material_id'])
+            material=select_material(db(),g.tenant['id'],material_form)
             previous_material=request_material(db(),g.tenant['id'],rid)
             if previous_material:previous_material={k:previous_material[k] for k in ('material_id','material_version','spec','planned_sheets','notes')}
             previous_outside=get_plan(db(),g.tenant['id'],rid)
@@ -215,10 +225,11 @@ def register_intake(app, db, roles_required, now):
             custom=custom_fields.collect(db(),g.tenant['id'],request.form,previous_custom)
             uploaded = request_documents.save(db(),g.tenant['id'],g.user['id'],data,now())
             if uploaded: log(db(),g.tenant['id'],g.user['id'],rid,'documents_uploaded',uploaded,now())
-            if start != previous_start or erp_data != previous_erp or schedule != previous_schedule or uploaded or previous_custom != custom or previous_plan != plan or before != data or previous_outside != outside or previous_material != material:
+            if variant != previous_variant or start != previous_start or erp_data != previous_erp or schedule != previous_schedule or uploaded or previous_custom != custom or previous_plan != plan or before != data or previous_outside != outside or previous_material != material:
                 db().execute('UPDATE intake_requests SET ' + ','.join(key+'=?' for key in EDIT_FIELDS) + ",status='preparing',part_id=NULL,approved_by=NULL,approved_at=NULL,version=version+1 WHERE tenant_id=? AND id=?", (*(data[k] for k in EDIT_FIELDS), g.tenant['id'], rid))
                 production_calendar.save_request_start(db(),g.tenant['id'],g.user['id'],rid,start,now())
                 erp.save(db(),g.tenant['id'],g.user['id'],rid,erp_data,now())
+                part_variants.save(db(),g.tenant['id'],g.user['id'],rid,variant,now())
                 save_request(db(),g.tenant['id'],rid,material)
                 save_outside(db(),g.tenant['id'],rid,outside)
                 request_plan.save(db(),g.tenant['id'],rid,plan)

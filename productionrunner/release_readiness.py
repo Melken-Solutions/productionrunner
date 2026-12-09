@@ -22,6 +22,8 @@ def assess(conn, tenant, row, *, stage='release', require_plan=True):
         except HTTPException as error:add(label,error.description)
     if require_plan and not plan:add('Job Plan','Create a complete Job Plan before using guided release.')
     check('Job Plan',lambda:request_job_plan.validate(conn,tenant,rid))
+    from . import part_variants
+    check('Finish / variant',lambda:part_variants.validate(conn,tenant,rid))
     check('Material',lambda:materials.validate_request(conn,tenant,rid))
     check('Outside vendor',lambda:vendors.validate_request(conn,tenant,rid))
     check('Delivery schedule',lambda:delivery_schedule.validate_request(conn,tenant,row))
@@ -45,13 +47,14 @@ def require_ready(result):
 def fingerprint(conn,tenant,row,result):
     """Cover referenced settings/documents as well as the request version."""
     from .production_calendar import request_start
+    from . import part_variants
     plan=result['plan'];ids=set()
     if plan:
         ids={step.get('station_id') for step in plan['steps']+[plan[k] for k in ('inspection','packing','shipping')]}
     stations=[dict(r) for r in conn.execute('SELECT * FROM stations WHERE tenant_id=? ORDER BY id',(tenant,)) if r['id'] in ids]
     outside=result['outside']
     vendor=[v for v in vendors.catalog(conn,tenant,False) if outside and v['name']==outside['vendor']]
-    data=dict(request=dict(row),plan=plan,documents={k:dict(v) if v is not None else None for k,v in result['docs'].items() if k in {'part','dxf'}},
+    data=dict(variant=part_variants.saved(conn,tenant,row['id']),variant_catalog=part_variants.catalog(conn,tenant),request=dict(row),plan=plan,documents={k:dict(v) if v is not None else None for k,v in result['docs'].items() if k in {'part','dxf'}},
               material=materials.request_material(conn,tenant,row['id']),outside=outside,vendor=vendor,stations=stations,
               workflow=workflow_settings(conn,tenant),erp_config=erp.settings(conn,tenant),erp=erp.saved(conn,tenant,row['id']),
               custom_revision=custom_fields.revision(conn,tenant),custom_values=custom_fields.saved(conn,tenant,row['id']),

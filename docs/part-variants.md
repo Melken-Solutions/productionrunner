@@ -1,0 +1,47 @@
+# Part finishes and variants
+
+Organization admins open **Parts & drawings → a part revision → Manage variants**.
+Add a finished-item name, choose approved starting material, optionally map an ERP
+item number, and select a required outside vendor/service with work instructions
+and inbound inspection checks. Variants are specific to this drawing revision.
+Names, materials and services are organization-owned; no customer names, finish
+codes or `XXX` replacement rules are hard-coded.
+
+A planner selects the shared PN/revision and then **Finish / variant** on the new
+production request. The shared build template supplies the internal route. The
+variant supplies its material and replaces the final outside-finishing stage;
+choosing a variant with no outside process removes that stage. Review the internal
+stations (especially when gauge or material changes), then enter order-specific
+vendor return date and PO. The first version supports the existing one-outside-step
+request workflow, not arbitrary branching or multiple outside-process chains.
+
+The optional ERP item number is a displayed mapping, not a second job PN or an ERP
+write. The base drawing PN/revision remains the exact document reference. No suffix
+is generated automatically. Each request/traveler is one selected variant; create
+separate jobs for different finishes, then use Pack together when appropriate.
+
+Draft requests may be saved before selecting a variant. If variants have been
+configured for the revision, approval requires an active selection. Requests must
+be reviewed again when their variant or material changes. Changing a request's
+selection revokes approval. The selected specification is snapshotted at job
+creation; later catalog edits or deactivation never relabel existing jobs.
+Required variant finishing cannot be removed from the job's outside plan.
+
+The finish and optional ERP item appear on request/release review, operator
+production/inspection/packing/departure, traveler printouts and box contents labels.
+TV cards show the selected finish. Approved shelf-stock orders also require the
+finish selection; they keep their existing stock-pick flow without repeating
+manufacturing or outside processing. Existing jobs without a variant remain as-is.
+External carrier label PDFs are not rewritten.
+
+Admins can edit or deactivate variants. Deactivation prevents new selections and
+requires pending drafts to be reviewed, but preserves history. Archived part
+revisions cannot be used to create new configurations. Repeated jobs copy their
+variant snapshot for review; approval checks the current active configuration.
+
+Implementation: `part_variant_saved` entries in the existing organization audit
+ledger, `part_variant_selected` request entries, and immutable
+`part_variant_applied` job entries. Tenant checks, role checks, CSRF, version checks
+and the existing write transaction guard each change. No schema migration or
+customer data backfill is performed. These ledgers must remain retained; they are
+configuration and production evidence, not disposable logs.

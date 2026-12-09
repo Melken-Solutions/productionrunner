@@ -57,7 +57,7 @@
       dirty=false;
     } catch (error) {
       if (token===generation) status.textContent=error.message || 'Could not load the template. Try selecting the part again.';
-    } finally {if (token===generation) busy(false);}
+    } finally {if (token===generation) {busy(false);form.dispatchEvent(new Event('part-template-loaded'));}}
   }
   choice.addEventListener('change', load);
   form.addEventListener('submit', e => {if (loading) {e.preventDefault();status.textContent='Wait for the manufacturing plan to finish loading before saving.';}});

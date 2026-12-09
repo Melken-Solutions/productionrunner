@@ -220,3 +220,21 @@ def test_tablet_drawing_viewer_zoom_pages_rotation_and_return(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_planner_selects_variant_and_applies_finishing_defaults(app):
+    from test_part_variants import setup
+    from test_workflow import rows
+    c,pid,mid,data,v=setup(app,True)
+    sign_in(c,'admin')
+    assert post(c,f'/parts/{pid}/variants',**(data|dict(label='Mirror',outside_choice='',erp_pn='FIN-MIR'))).status_code==302
+    plain=json.loads(rows(app,"SELECT detail FROM auth_events WHERE action='part_variant_saved' ORDER BY id DESC")[0][0])['id']
+    sign_in(c,'planner')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/part_variants.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,pid=pid,material=mid,variant=v['id'],plain=plain)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        saved=json.loads(rows(app,"SELECT detail FROM intake_events WHERE action='part_variant_selected' ORDER BY id DESC")[0][0]);assert saved['label']=='Black'
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

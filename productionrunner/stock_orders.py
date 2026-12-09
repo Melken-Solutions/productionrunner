@@ -40,11 +40,16 @@ def register(app,db,roles_required,now,lock_ticket):
             if not part:abort(400,'Choose a catalog part and revision.')
             from .catalog import active
             active(db(),g.tenant['id'],part['id'])
+            from . import part_variants
+            variant=part_variants.collect(db(),g.tenant['id'],part,request.form)
+            if not variant and any(v['part_id']==part['id'] for v in part_variants.catalog(db(),g.tenant['id']).values()):abort(400,'Choose the finish / variant of the approved stock.')
             if sid and not db().execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],sid)).fetchone():abort(400,'Choose an active station.')
             stamp=now();tid=next_ticket_id(db(),stamp);rid='REQ-'+secrets.token_hex(6).upper()
             db().execute("INSERT INTO tickets(id,tenant_id,pn,revision,quantity,tracking,serials,instructions,created_by,created_at,state) VALUES(?,?,?,?,?,'batch','[]',?,?,?,'ready')",(tid,g.tenant['id'],part['pn'],part['revision'],quantity,'Fulfill from approved stock. Verify picked parts before packing.',g.user['id'],stamp))
             db().execute("INSERT INTO intake_requests(id,tenant_id,item_type,source,source_reference,requester,destination,required_date,pn,revision,quantity,description,created_by,created_at) VALUES(?,?,'standard',?,?,?,?,?,?,?,?,?,?,?)",(rid,g.tenant['id'],source,reference,g.user['username'],destination,due,part['pn'],part['revision'],quantity,'Ship from approved stock — no manufacturing requested',g.user['id'],stamp))
             db().execute("UPDATE intake_requests SET status='ticketed',ticket_id=? WHERE tenant_id=? AND id=?",(tid,g.tenant['id'],rid))
+            part_variants.save(db(),g.tenant['id'],g.user['id'],rid,variant,stamp)
+            if variant:db().execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'part_variant_applied',?,?)",(g.tenant['id'],tid,g.user['id'],json.dumps(variant),stamp))
             detail=dict(token=token,part_id=part['id'],station_id=sid or None,source=source,source_reference=reference,destination=destination,approved_stock_confirmed=True)
             db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],tid,g.user['id'],'stock_order_created',json.dumps(detail),stamp))
             log(db(),g.tenant['id'],g.user['id'],rid,'stock_order_created',dict(ticket_id=tid,quantity=quantity),stamp)

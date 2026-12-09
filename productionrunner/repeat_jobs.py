@@ -67,7 +67,10 @@ def snapshot(conn, tenant, tid):
                 warnings.append('The drawing/DXF package differs from the source approval. Review the current files before approving this draft.')
     # No approved-template provenance is inherited: this is a one-off job copy.
     defaults=dict(item_type=source['item_type'] if source else 'standard',source=source['source'] if source else 'manual',source_reference='',requester=source['requester'] if source else '',destination=source['destination'] if source else '',required_date='',pn=ticket['pn'],revision=ticket['revision'],quantity=ticket['quantity'],description=source['description'] if source else ticket['instructions'] or ticket['pn'])
-    result=dict(ticket=dict(ticket),defaults=defaults,plan=plan,material=material,outside=vendor,warnings=list(dict.fromkeys(warnings)))
+    from .part_variants import jobs
+    variant=jobs(conn,tenant).get(tid)
+    if variant:warnings.append('Review the copied finish / variant against the current catalog before release.')
+    result=dict(variant=variant,ticket=dict(ticket),defaults=defaults,plan=plan,material=material,outside=vendor,warnings=list(dict.fromkeys(warnings)))
     result['fingerprint']=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
     return result
 
@@ -115,6 +118,8 @@ def register(app,db,roles_required,now):
                 if chosen:fields['source']=chosen['source']
                 erp.path_for(cfg,erp_data,fields['source'])
             db().execute('INSERT INTO intake_requests(id,tenant_id,'+','.join(EDIT_FIELDS)+',created_by,created_at) VALUES('+','.join('?' for _ in range(len(EDIT_FIELDS)+4))+')',(rid,g.tenant['id'],*(fields[k] for k in EDIT_FIELDS),g.user['id'],now()))
+            from .part_variants import save as save_variant
+            save_variant(db(),g.tenant['id'],g.user['id'],rid,data['variant'],now())
             materials.save_request(db(),g.tenant['id'],rid,data['material'])
             if data['outside']:
                 # An incomplete draft retains instructions, but never a prior order's dates/references.
