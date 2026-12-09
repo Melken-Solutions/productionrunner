@@ -53,3 +53,9 @@ Organization Admin → Finish profiles defines a reusable finish name, optional 
 Existing variants can be copied to the finish library, then linked using their Edit screen. Copying alone does not link a variant. An existing same-name variant is never silently overwritten by bulk assignment.
 
 Editing or deactivating a profile marks linked variants Needs review and blocks their use for new work until reviewed and reapplied. Existing travelers retain their saved specifications. Applying to an inactive assignment explicitly reactivates it. Every change records the admin and time; assignments are organization-scoped and saved atomically. Finish profiles are organization-wide, not shared between customer organizations.
+
+## Stock picking
+
+Ship from stock already requires a finish when the selected part has configured variants. The picker now selects Finish being picked before confirming. An assigned finish must match the saved stock traveler; a picker cannot substitute another finish. Older unpicked jobs with no assigned finish can select an active, reviewed variant. The finish is saved to both the job and linked request and included in the pick audit record.
+
+Planners/admins can expand Set / correct finish before picking on the stock pick page. The correction is audited, increments the job version and is blocked after pick acceptance. A picker with an older screen must reload. Existing jobs retain their saved finish specifications even when the catalog later changes. No manufacturing operations or vendor shipments are generated for already-finished shelf stock.

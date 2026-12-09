@@ -11,6 +11,23 @@ def info(conn,tenant,tid):
     return json.loads(row['detail']) if row else None
 
 
+def finish_options(conn,tenant,part_id):
+    from .part_variants import catalog
+    from .finish_profiles import catalog as profiles,review_needed
+    library=profiles(conn,tenant)
+    materials={r['id']:r['version'] for r in conn.execute('SELECT id,version FROM materials WHERE tenant_id=? AND active=1',(tenant,))}
+    return [v for v in catalog(conn,tenant).values() if v['part_id']==part_id and v['active']
+            and not review_needed(v,library) and materials.get(v['material_id'])==v['material_version']]
+
+
+def apply_finish(conn,tenant,user,tid,variant,stamp):
+    from .part_variants import save
+    conn.execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'part_variant_applied',?,?)",
+                 (tenant,tid,user,json.dumps(variant),stamp))
+    req=conn.execute('SELECT id FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone()
+    if req:save(conn,tenant,user,req['id'],variant,stamp)
+
+
 def register(app,db,roles_required,now,lock_ticket):
     @app.context_processor
     def context():return dict(stock_order=lambda ticket:info(db(),g.tenant['id'],ticket['id']))
@@ -72,8 +89,38 @@ def register(app,db,roles_required,now,lock_ticket):
             with db():
                 ticket=lock_ticket(ticket_id);actor(db(),g.tenant['id'],g.user['id'],('planner','admin','operator'))
                 if ticket['state']!='ready':abort(409,'This stock pick is already verified or on hold.')
+                from . import part_variants
+                variant=part_variants.jobs(db(),g.tenant['id']).get(ticket_id)
+                configured=[v for v in part_variants.catalog(db(),g.tenant['id']).values() if v['part_id']==details['part_id']]
+                if variant:
+                    if request.form.get('variant_id')!=variant['id']:abort(400,'Select the finish specified for this stock job. Ask your planner before substituting another finish.')
+                elif configured:
+                    variant=part_variants.collect(db(),g.tenant['id'],ticket,request.form)
+                    if not variant:abort(400,'Choose the finish of the approved stock being picked.')
+                    apply_finish(db(),g.tenant['id'],g.user['id'],ticket_id,variant,now())
                 if any(request.form.get(key)!='yes' for key in ('identity','quantity','condition')):abort(400,'Verify part/revision, full quantity, and approved undamaged stock. Segregate discrepancies and ask your planner before packing.')
                 db().execute("UPDATE tickets SET state='accepted',version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],ticket_id))
-                db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],ticket_id,g.user['id'],'stock_pick_verified',json.dumps(dict(quantity=ticket['quantity'],part_revision_verified=True,approved_condition_verified=True,manufactured=False)),now()))
+                db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],ticket_id,g.user['id'],'stock_pick_verified',json.dumps(dict(quantity=ticket['quantity'],part_revision_verified=True,approved_condition_verified=True,manufactured=False,variant=variant)),now()))
             return redirect(url_for('packing_work',ticket_id=ticket_id))
-        return render_template('stock_pick.html',ticket=ticket,details=details)
+        from . import part_variants
+        selected=part_variants.jobs(db(),g.tenant['id']).get(ticket_id)
+        configured=any(v['part_id']==details['part_id'] for v in part_variants.catalog(db(),g.tenant['id']).values())
+        return render_template('stock_pick.html',ticket=ticket,details=details,selected_finish=selected,finish_choices=finish_options(db(),g.tenant['id'],details['part_id']),finish_required=bool(selected or configured))
+
+    @app.post('/stock/<ticket_id>/finish')
+    @roles_required('planner','admin')
+    def stock_finish(ticket_id):
+        with db():
+            ticket=lock_ticket(ticket_id);actor(db(),g.tenant['id'],g.user['id'],('planner','admin'))
+            details=info(db(),g.tenant['id'],ticket_id)
+            if not details:abort(404)
+            if ticket['state']!='ready':abort(409,'Finish can only change before stock pick confirmation.')
+            from . import part_variants
+            variant=part_variants.collect(db(),g.tenant['id'],ticket,request.form)
+            if not variant:abort(400,'Choose an approved finish for this part.')
+            before=part_variants.jobs(db(),g.tenant['id']).get(ticket_id)
+            apply_finish(db(),g.tenant['id'],g.user['id'],ticket_id,variant,now())
+            db().execute("UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],ticket_id))
+            db().execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'stock_finish_changed',?,?)",
+                         (g.tenant['id'],ticket_id,g.user['id'],json.dumps(dict(before=before,after=variant,reason='Planner corrected finish before stock picking')),now()))
+        return redirect(url_for('stock_pick',ticket_id=ticket_id))
