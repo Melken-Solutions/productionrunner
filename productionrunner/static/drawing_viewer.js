@@ -3,7 +3,8 @@
  const dialog=document.querySelector('[data-drawing-viewer]');if(!dialog)return;
  const assetRoot=new URL('./vendor/pdfjs/',document.currentScript.src);
  const close=dialog.querySelector('[data-drawing-close]');
- let trigger,documentPdf,pageNumber=1,zoom=1,rotation=0,loading=false,sequence=0,chain=Promise.resolve(),renderTask;
+ let trigger,documentPdf,pageNumber=1,zoom=1,rotation=0,sequence=0,chain=Promise.resolve(),renderTask,loadTask,opening=0,currentPath='';
+ const retry=dialog.querySelector('[data-drawing-retry]');
  const status=dialog.querySelector('[data-pdf-status]'),area=dialog.querySelector('.drawing-canvas-area'),canvas=dialog.querySelector('canvas');
  const buttons=Array.from(dialog.querySelectorAll('[data-pdf-action]'));
  function controls(){buttons.forEach(b=>{b.disabled=!documentPdf||(b.dataset.pdfAction==='previous'&&pageNumber===1)||(b.dataset.pdfAction==='next'&&pageNumber===documentPdf.numPages)||(b.dataset.pdfAction==='out'&&zoom<=.5)||(b.dataset.pdfAction==='in'&&zoom>=4);});}
@@ -26,27 +27,47 @@
    canvas.hidden=false;status.textContent='Drawing ready · '+Math.round(zoom*100)+'% of fit';
    dialog.querySelector('[data-pdf-page]').textContent='Page '+pageNumber+' of '+documentPdf.numPages;
    area.scrollTo(0,0);controls();
-  }).catch(error=>{if(error.name==='RenderingCancelledException'||id!==sequence)return;canvas.hidden=true;status.textContent='Unable to display this drawing. Open the original PDF below.';});
+  }).catch(error=>{if(error.name==='RenderingCancelledException'||id!==sequence)return;canvas.hidden=true;status.textContent='Unable to display this drawing. Retry or ask your planner to check the PDF.';retry.hidden=false;});
  }
- async function load(){
-  if(!dialog.dataset.pdf)return;
-  if(documentPdf){draw();return;}if(loading)return;loading=true;
+ async function openDrawing(link){
+  const path=new URL(link.href,location.href);
+  if(path.origin!==location.origin||!/^\/parts\/[^/]+\/view$/.test(path.pathname))return;
+  const generation=++opening;trigger=link;currentPath=path.href;
+  if(!dialog.open)dialog.showModal();close.focus();
+  sequence++;if(renderTask)renderTask.cancel();
+  retry.hidden=true;canvas.hidden=true;status.textContent='Loading drawing…';dialog.querySelector('h2').textContent='Loading drawing…';
+  dialog.querySelector('.drawing-external').hidden=true;
+  dialog.querySelector('.drawing-toolbar').hidden=false;area.hidden=false;
   try{
+   const response=await fetch(path.pathname.replace(/\/view$/,'/drawing-info'),{credentials:'same-origin',cache:'no-store'});
+   if(!response.ok||response.redirected)throw Error();
+   const info=await response.json();if(generation!==opening)return;
+   dialog.querySelector('h2').textContent=info.title;
+   if(info.external){
+    dialog.querySelector('.drawing-external').hidden=false;dialog.querySelector('[data-external-reference]').textContent=info.external;
+    dialog.querySelector('.drawing-toolbar').hidden=true;area.hidden=true;status.textContent='External reference — no PDF stored in ProductionRunner.';return;
+   }
+   if(documentPdf&&dialog.dataset.pdf===info.pdf){controls();draw();return;}
+   if(loadTask){await loadTask.destroy();loadTask=null;}
+   if(generation!==opening)return;
+   documentPdf=null;controls();pageNumber=1;zoom=1;rotation=0;dialog.dataset.pdf=info.pdf;
    const pdfjs=await import('./vendor/pdfjs/legacy/build/pdf.min.mjs');
-   const root=assetRoot;
-   // Same-origin worker, fonts and PDF; never execute PDF JavaScript or link actions.
-   pdfjs.GlobalWorkerOptions.workerSrc=new URL('legacy/build/pdf.worker.min.mjs',root).href;
-   documentPdf=await pdfjs.getDocument({url:dialog.dataset.pdf,cMapUrl:new URL('cmaps/',root).href,cMapPacked:true,standardFontDataUrl:new URL('standard_fonts/',root).href,wasmUrl:new URL('wasm/',root).href,isEvalSupported:false,enableXfa:false,useWasm:false,disableFontFace:true}).promise;
-   controls();draw();
-  }catch(error){status.textContent='Unable to load this drawing. Open the original PDF below, or reconnect and try again.';}
-  finally{loading=false;}
+   if(generation!==opening)return;
+   pdfjs.GlobalWorkerOptions.workerSrc=new URL('legacy/build/pdf.worker.min.mjs',assetRoot).href;
+   const task=pdfjs.getDocument({url:info.pdf,cMapUrl:new URL('cmaps/',assetRoot).href,cMapPacked:true,standardFontDataUrl:new URL('standard_fonts/',assetRoot).href,wasmUrl:new URL('wasm/',assetRoot).href,isEvalSupported:false,enableXfa:false,useWasm:false,disableFontFace:true});
+   loadTask=task;const loaded=await task.promise;
+   if(generation!==opening){await task.destroy();return;}
+   documentPdf=loaded;controls();draw();
+  }catch(error){if(generation!==opening)return;documentPdf=null;controls();status.textContent='Unable to load this drawing. Retry or ask your planner to check the PDF.';retry.hidden=false;}
  }
- document.querySelectorAll('[data-open-drawing]').forEach(link=>link.addEventListener('click',event=>{
-  if(typeof dialog.showModal!=='function')return;
-  event.preventDefault();trigger=link;dialog.showModal();close.focus();load();
- }));
+ document.addEventListener('click',event=>{
+  const link=event.target.closest('a[data-open-drawing]');if(!link||typeof dialog.showModal!=='function')return;
+  event.preventDefault();openDrawing(link);
+ });
+ retry.addEventListener('click',()=>openDrawing({href:currentPath}));
  close.addEventListener('click',()=>dialog.close());
- dialog.addEventListener('close',()=>{sequence++;if(renderTask)renderTask.cancel();trigger?.focus();});
+ dialog.addEventListener('close',()=>{opening++;sequence++;if(renderTask)renderTask.cancel();trigger?.focus?.();});
+ if(dialog.dataset.auto)openDrawing({href:dialog.dataset.auto});
  buttons.forEach(button=>button.addEventListener('click',()=>{
   if(!documentPdf)return;
   switch(button.dataset.pdfAction){case 'previous':pageNumber=Math.max(1,pageNumber-1);break;case 'next':pageNumber=Math.min(documentPdf.numPages,pageNumber+1);break;case 'out':zoom=Math.max(.5,zoom-.5);break;case 'in':zoom=Math.min(4,zoom+.5);break;case 'fit':zoom=1;break;case 'rotate':rotation=(rotation+90)%360;break;}

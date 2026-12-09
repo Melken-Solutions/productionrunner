@@ -474,3 +474,7 @@ Use organization-managed process presets to start new part build templates with 
 ## Team results TV board
 
 A read-only Metric Board shows accepted production, stock shipments and all shipments for five calendar periods. See [Metric Board](docs/metric-board.md) for definitions, time zones and paired-screen setup.
+
+## Universal in-app drawings
+
+Uploaded drawings open in the shared PDF viewer from the catalog, job pages, planning reviews and grouped packing. Closing preserves the current page and form entries. External references require an approved PDF upload for in-app viewing. DXF downloads remain explicit for machine use.

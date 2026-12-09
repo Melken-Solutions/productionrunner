@@ -212,11 +212,12 @@ def test_tablet_drawing_viewer_zoom_pages_rotation_and_return(app):
     c=app.test_client();sign_in(c,'planner')
     pid=add_part(c,data=pdf).location.split('/')[-1]
     tid=create_ticket(c,part_revision_id=pid).location.split('/')[-1]
+    external=add_part(c,pn='EXTERNAL',link='https://example.com/drawing.pdf').location.split('/')[-1]
     sign_in(c,'operator')
     server=make_server('127.0.0.1',0,app,threaded=True)
     worker=Thread(target=server.serve_forever,daemon=True);worker.start()
     try:
-        result=subprocess.run(['node','tests/browser/drawing_viewer.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,tid=tid)),capture_output=True,text=True,timeout=90)
+        result=subprocess.run(['node','tests/browser/drawing_viewer.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,tid=tid,pid=pid,external=external)),capture_output=True,text=True,timeout=90)
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()

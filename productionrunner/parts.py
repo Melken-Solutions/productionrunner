@@ -6,7 +6,7 @@ import secrets
 from urllib.parse import urlsplit
 
 import sqlite3
-from flask import abort, g, redirect, render_template, request, send_file, url_for, session
+from flask import abort, g, redirect, render_template, request, send_file, url_for, session, jsonify
 from werkzeug.utils import secure_filename
 
 from .object_storage import prepare as prepare_file, read as read_file
@@ -202,6 +202,21 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
                                'WHERE e.tenant_id=? AND e.part_revision_id=? ORDER BY e.id', (g.tenant['id'], part_id)).fetchall()
         from .part_classification import classification
         return render_template('part.html', part=part, history=history,classification=classification(db(),g.tenant['id'],part_id))
+
+    @app.get('/parts/<part_id>/view')
+    @roles_required()
+    def view_drawing(part_id):
+        part=find_part(db(),g.tenant['id'],part_id)
+        return render_template('drawing_page.html',part=part)
+
+    @app.get('/parts/<part_id>/drawing-info')
+    @roles_required()
+    def drawing_info(part_id):
+        part=find_part(db(),g.tenant['id'],part_id)
+        response=jsonify(title=f"{part['pn']} · Rev {part['revision']}",external=part['drawing_url'] or '',
+                         pdf=url_for('drawing',part_id=part_id) if not part['drawing_url'] else '')
+        response.headers['Cache-Control']='no-store'
+        return response
 
     @app.get('/parts/<part_id>/drawing')
     @roles_required()

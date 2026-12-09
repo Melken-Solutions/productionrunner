@@ -17,7 +17,19 @@ await page.setViewportSize({width:390,height:844});await page.getByRole('navigat
 await page.keyboard.press('Escape');assert.equal(await viewer.isVisible(),false);assert.deepEqual(failures,[]);
 await page.route('**/parts/*/drawing',route=>route.fulfill({status:200,contentType:'application/pdf',body:'invalid PDF'}));
 await page.reload();await page.getByRole('navigation',{name:'Shop Floor navigation'}).getByRole('link',{name:'Drawing',exact:true}).click();
-await viewer.getByText('Unable to load this drawing. Open the original PDF below, or reconnect and try again.',{exact:true}).waitFor();
-assert.ok(await viewer.getByRole('link',{name:'Open original PDF ↗',exact:true}).isVisible());
+await viewer.getByText('Unable to load this drawing. Retry or ask your planner to check the PDF.',{exact:true}).waitFor();
+assert.ok(await viewer.getByRole('button',{name:'Retry',exact:true}).isVisible());
+await page.unroute('**/parts/*/drawing');await viewer.getByRole('button',{name:'Retry',exact:true}).click();await viewer.getByText(/Drawing ready/).waitFor();
 await viewer.getByRole('button',{name:'Back to job',exact:true}).click();assert.equal(await viewer.isVisible(),false);
+
+await page.goto(input.base+'/parts/'+input.pid);
+let downloads=0;page.on('download',()=>downloads++);
+await page.getByRole('link',{name:'Open PDF drawing',exact:true}).click();await viewer.getByText(/Drawing ready/).waitFor();
+assert.equal((await context.pages()).length,1);assert.ok(page.url().endsWith('/parts/'+input.pid));assert.equal(downloads,0);
+await viewer.getByRole('button',{name:'Back',exact:true}).click();
+await page.goto(input.base+'/parts/'+input.external);
+await page.getByRole('link',{name:'Open external drawing',exact:true}).click();await viewer.getByText('PDF upload needed for in-app viewing',{exact:true}).waitFor();assert.equal(await viewer.locator('a[target=_blank]').count(),0);
+await viewer.getByRole('button',{name:'Back',exact:true}).click();
+await page.goto(input.base+'/parts/'+input.pid+'/view');await viewer.getByText(/Drawing ready/).waitFor();assert.equal((await context.pages()).length,1);assert.equal(downloads,0);
+assert.deepEqual(failures,[]);
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

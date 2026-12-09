@@ -2,7 +2,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
 (async()=>{const input=JSON.parse(require('fs').readFileSync(0,'utf8'));const browser=await chromium.launch(process.env.PR_BROWSER_EXECUTABLE?{executablePath:process.env.PR_BROWSER_EXECUTABLE}:{});
 try{const context=await browser.newContext({viewport:{width:768,height:1024},hasTouch:true});await context.addCookies([{name:'session',value:input.cookie,url:input.base}]);const page=await context.newPage();
 await page.goto(input.base+input.path);
-const drawing=page.getByRole('navigation',{name:'Job documents'}).getByRole('link',{name:/Open drawing/});assert.ok(await drawing.isVisible());assert.equal(await drawing.getAttribute('target'),'_blank');
+const drawing=page.getByRole('navigation',{name:'Job documents'}).getByRole('link',{name:/Open drawing/});assert.ok(await drawing.isVisible());assert.equal(await drawing.getAttribute('target'),null);assert.ok((await drawing.getAttribute('href')).endsWith('/view'));
 const form=page.locator('.inspection-form');const accept=form.locator('[data-accept]');assert.ok(await accept.isDisabled());
 await form.locator('input[name=check_result_0][value=fail]').check({force:true});
 await form.locator('[data-pass-all]').click();assert.ok(await form.locator('input[name=check_result_0][value=fail]').isChecked());assert.ok(await accept.isDisabled());

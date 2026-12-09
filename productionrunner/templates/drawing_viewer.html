@@ -1,15 +1,12 @@
-<dialog class="drawing-viewer" data-drawing-viewer aria-labelledby="drawing-viewer-title" data-pdf="{{ url_for('drawing',part_id=operator_drawing.id) if not operator_drawing.drawing_url else '' }}">
-<div class="drawing-viewer-header"><div><h2 id="drawing-viewer-title">{{ operator_drawing.pn }} · Rev {{ operator_drawing.revision }}</h2><p>Drawing for {{ ticket.id }}</p></div><button type="button" data-drawing-close>Back to job</button></div>
-{% if operator_drawing.drawing_url %}
-<div class="drawing-external"><h3>External drawing</h3><p>This drawing is hosted outside ProductionRunner. Verify the part number and revision at the source.</p><a class="button" href="{{ operator_drawing.drawing_url }}" target="_blank" rel="noopener noreferrer">Open external drawing ↗</a><p class="preserve">{{ operator_drawing.drawing_url }}</p></div>
-{% else %}
+<dialog class="drawing-viewer" data-drawing-viewer aria-labelledby="drawing-viewer-title" {% if request.endpoint=='view_drawing' and part is defined and part %}data-auto="{{ url_for('view_drawing',part_id=part.id) }}"{% endif %}>
+<div class="drawing-viewer-header"><div><h2 id="drawing-viewer-title">Drawing</h2><p>Verify the part number and revision before work.</p></div><button type="button" data-drawing-close>{{ 'Back to job' if ticket is defined and ticket else 'Back' }}</button></div>
+<div class="drawing-external" hidden><h3>PDF upload needed for in-app viewing</h3><p>This drawing is an external reference. Ask a planner or admin to upload its approved PDF to Parts &amp; drawings so it can be viewed here.</p><p class="preserve" data-external-reference></p></div>
 <div class="drawing-toolbar" role="group" aria-label="Drawing controls">
 <button type="button" data-pdf-action="previous" disabled>Previous</button><span data-pdf-page>Page —</span><button type="button" data-pdf-action="next" disabled>Next</button>
 <button type="button" data-pdf-action="out" disabled aria-label="Zoom out">−</button><button type="button" data-pdf-action="in" disabled aria-label="Zoom in">+</button><button type="button" data-pdf-action="fit" disabled>Fit</button><button type="button" data-pdf-action="rotate" disabled>Rotate</button>
 </div>
 <p class="drawing-status" data-pdf-status role="status">Loading drawing…</p>
-<div class="drawing-canvas-area" tabindex="0" aria-label="Drawing page. Scroll to move around the enlarged drawing."><canvas aria-label="Job drawing"></canvas></div>
-<div class="drawing-viewer-footer"><span>Zoom to read dimensions; swipe to move around the page.</span><a href="{{ url_for('drawing',part_id=operator_drawing.id) }}" target="_blank" rel="noopener">Open original PDF ↗</a><a href="{{ url_for('drawing',part_id=operator_drawing.id) }}" download>Download PDF</a></div>
-{% endif %}
+<div class="drawing-canvas-area" tabindex="0" aria-label="Drawing page. Scroll to move around the enlarged drawing."><canvas aria-label="Drawing"></canvas></div>
+<div class="drawing-viewer-footer"><span>Zoom to read dimensions; swipe to move around the page.</span><button type="button" data-drawing-retry hidden>Retry</button></div>
 </dialog>
 <script src="{{ url_for('static',filename='drawing_viewer.js') }}" defer></script>

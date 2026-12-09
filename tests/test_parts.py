@@ -170,3 +170,21 @@ def test_idempotent_upgrade_preserves_parts_and_drawing_bytes(app):
     assert app.test_cli_runner().invoke(args=['init-db']).exit_code == 0
     assert client.get('/parts/' + part + '/drawing').data == PDF
     assert len(rows(app, 'SELECT * FROM ticket_drawings')) == 1
+
+
+def test_universal_viewer_metadata_and_tenant_boundary(app):
+    c=app.test_client();sign_in(c,'planner')
+    pid=add_part(c).location.split('/')[-1]
+    assert c.get(f'/parts/{pid}/view').status_code==200
+    info=c.get(f'/parts/{pid}/drawing-info')
+    assert info.status_code==200 and info.json['pdf']==f'/parts/{pid}/drawing'
+    assert info.headers['Cache-Control']=='no-store'
+    page=c.get(f'/parts/{pid}').text
+    assert page.count('data-drawing-viewer')==1
+    assert f'href="/parts/{pid}/view" data-open-drawing' in page
+    assert 'Open original PDF' not in page
+    assert app.test_client().get(f'/parts/{pid}/drawing-info').status_code==302
+    runner=app.test_cli_runner();runner.invoke(args=['add-tenant','beta','--name','Beta']);runner.invoke(args=['set-membership','planner','--tenant','beta','--roles','planner'])
+    sign_in(c,'planner','beta')
+    assert c.get(f'/parts/{pid}/view').status_code==404
+    assert c.get(f'/parts/{pid}/drawing-info').status_code==404
