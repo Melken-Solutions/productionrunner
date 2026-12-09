@@ -254,3 +254,21 @@ def test_reusable_finish_checkbox_assignment(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_preset_to_part_template_and_admin_ordering(app):
+    from test_request_job_plan import setup
+    from test_workflow import rows
+    c,_=setup(app);sign_in(c,'admin')
+    for name in ('Timesaver','Inspection','Bending'):
+        assert post(c,'/admin/stations',name=name,reason='Preset browser fixture').status_code==302
+    pid=rows(app,'SELECT id FROM part_revisions')[0][0]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/build_presets.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,part=pid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        assert len(rows(app,'SELECT id FROM part_plan_templates'))==1
+        assert not rows(app,'SELECT id FROM tickets')
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

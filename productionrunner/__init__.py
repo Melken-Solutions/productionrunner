@@ -176,6 +176,8 @@ def create_app(config=None):
     register_part_variants(app,db,roles_required,now)
     from .finish_profiles import register as register_finish_profiles
     register_finish_profiles(app,db,roles_required,now)
+    from .build_presets import register as register_build_presets
+    register_build_presets(app,db,roles_required,now)
     from .custom_fields import register as register_custom_fields
     register_custom_fields(app,db,roles_required)
     from .shop_setup import register as register_shop_setup

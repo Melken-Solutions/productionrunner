@@ -466,3 +466,7 @@ Packing, physical departure and manifest checklists support a bulk Mark all read
 ## Part finishes and variants
 
 Admins configure finish/material/outside-process choices per drawing revision in Parts & drawings. Planners select a variant when requesting production or approved stock. See [Part variants](docs/part-variants.md) for workflow, snapshot behavior and first-version limits.
+
+## Build plan presets
+
+Use organization-managed process presets to start new part build templates with ordered operations, instructions, checks and station suggestions. See [Build plan presets](docs/build-plan-presets.md).
