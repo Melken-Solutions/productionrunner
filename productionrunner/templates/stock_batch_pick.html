@@ -1,0 +1,22 @@
+{% extends 'shop_base.html' %}
+{% block shop_content %}
+<h1>Stock pick list</h1>
+<p><strong>{{ items[0].details.source_reference }}</strong> · {{ items[0].details.destination }}</p>
+<p>Select the parts you have picked. Leave short, damaged or held stock unchecked and ask your planner.</p>
+<form method="post" class="stack">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+{% set pending=items|selectattr('state','equalto','ready')|rejectattr('cancelled')|list %}
+{% if pending %}<label class="check"><input type="checkbox" id="stock-pick-all">Select all ready picks</label>{% endif %}
+{% for t in items %}<section class="card">
+{% if t.state=='ready' and not t.cancelled %}<label class="check"><input type="checkbox" name="job" value="{{ t.id }}">{{ t.pn }} · Rev {{ t.revision }} · <strong>{{ t.quantity }} pieces</strong></label><input type="hidden" name="version_{{ t.id }}" value="{{ t.version }}">
+{% else %}<h2>{{ t.pn }} · {{ t.quantity }} pieces</h2><p>{{ 'Cancelled — ask planner' if t.cancelled else ('Pick confirmed' if t.state=='accepted' else 'Needs planner review') }}</p>{% endif %}
+{% if t.finish %}<p>Finish: <strong>{{ t.finish.label }}</strong>{% if t.finish.erp_pn %} · ERP {{ t.finish.erp_pn }}{% endif %}</p>{% endif %}
+<p><a class="button secondary" data-open-drawing href="{{ url_for('view_drawing',part_id=t.details.part_id) }}">Open drawing</a></p>
+<p><a href="{{ url_for('stock_pick',ticket_id=t.id) }}">{{ t.id }} · Individual pick / details</a></p>
+</section>{% endfor %}
+{% if pending %}<p>By confirming, I verify the correct part, revision and finish, the full listed quantity, and approved undamaged stock for every selected line.</p><button name="confirm" value="yes">Confirm selected picks</button>{% endif %}
+</form>
+{% if group %}<p><a class="button secondary" href="{{ url_for('pack_group_detail',group_id=group.id) }}">Pack / ship together</a></p>{% endif %}
+<a href="{{ url_for('stock_queue') }}">All stock picks</a>
+<script src="{{ url_for('static',filename='stock-batch-pick.js') }}" defer></script>
+{% endblock %}

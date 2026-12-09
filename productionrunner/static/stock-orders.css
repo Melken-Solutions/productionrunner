@@ -1,0 +1,5 @@
+#stock-order-form [hidden]{display:none!important}
+#stock-lines{display:grid;gap:16px;min-width:0}
+#stock-order-form .stock-line{display:grid;gap:12px;min-width:0;border:1px solid #dae2e6;border-radius:10px;padding:18px}
+#stock-order-form .stock-line legend{font-weight:700;padding:0 6px}
+#stock-order-form select{min-width:0;max-width:100%}
