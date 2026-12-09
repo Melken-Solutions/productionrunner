@@ -37,6 +37,13 @@ def heartbeat(conn, now):
     return dict(version=g.tv_device['version'])
 
 
+def metric_device(conn,tenant,device_id):
+    for row in conn.execute("SELECT detail FROM auth_events WHERE tenant_id=? AND action IN ('tv_device_paired','tv_device_save') ORDER BY id DESC",(tenant,)):
+        detail=json.loads(row['detail'])
+        if detail.get('device_id')==device_id:return detail.get('after',{}).get('board')=='metrics'
+    return False
+
+
 def register(app, db, roles_required, now):
     def clock():
         return app.config.get('AUTH_CLOCK', time.time)()
@@ -60,7 +67,7 @@ def register(app, db, roles_required, now):
 
     def station_id():
         value=request.form.get('station','')
-        if not value: return None
+        if not value or value=='metrics': return None
         try: value=int(value)
         except ValueError: abort(400,'Choose a valid station.')
         if not 1<=value<=2147483647: abort(400,'Choose a valid station.')
@@ -70,7 +77,9 @@ def register(app, db, roles_required, now):
 
     def record(device, action):
         after=db().execute('SELECT name,station_id,version,revoked_at FROM tv_devices WHERE id=?',(device['id'],)).fetchone()
-        detail=json.dumps(dict(device_id=device['id'],after=dict(after),before=dict(device)))
+        state=dict(after)
+        if action in ('tv_device_paired','tv_device_save'):state['board']='metrics' if request.form.get('station')=='metrics' else 'queue'
+        detail=json.dumps(dict(device_id=device['id'],after=state,before=dict(device)))
         db().execute('INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',
             (g.tenant['id'],device['user_id'],action,'user:'+str(g.user['id']),detail,now()))
 
@@ -141,6 +150,7 @@ def register(app, db, roles_required, now):
             return redirect(url_for('tv_devices_admin'))
         devices=[dict(r) for r in db().execute('SELECT d.*,s.name AS station_name FROM tv_devices d LEFT JOIN stations s ON s.tenant_id=d.tenant_id AND s.id=d.station_id WHERE d.tenant_id=? ORDER BY d.created_at DESC',(g.tenant['id'],))]
         for d in devices:
+            d['metric_board']=metric_device(db(),g.tenant['id'],d['id'])
             d['recent']=bool(d['last_seen'] and (datetime.now(timezone.utc)-datetime.fromisoformat(d['last_seen'])).total_seconds()<45)
         stations=db().execute('SELECT id,name FROM stations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall()
         return render_template('tv_devices.html',devices=devices,stations=stations)

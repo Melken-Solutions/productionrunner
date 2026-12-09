@@ -470,3 +470,7 @@ Admins configure finish/material/outside-process choices per drawing revision in
 ## Build plan presets
 
 Use organization-managed process presets to start new part build templates with ordered operations, instructions, checks and station suggestions. See [Build plan presets](docs/build-plan-presets.md).
+
+## Team results TV board
+
+A read-only Metric Board shows accepted production, stock shipments and all shipments for five calendar periods. See [Metric Board](docs/metric-board.md) for definitions, time zones and paired-screen setup.

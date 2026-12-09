@@ -272,3 +272,14 @@ def test_preset_to_part_template_and_admin_ordering(app):
         assert not rows(app,'SELECT id FROM tickets')
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_metric_board_responsive_and_stale_state(app):
+    c=app.test_client();sign_in(c,'admin')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/metric_board.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
