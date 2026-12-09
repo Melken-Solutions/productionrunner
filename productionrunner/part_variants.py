@@ -39,6 +39,8 @@ def collect(conn,tenant,data,form,previous=None):
     if not v or not v['active'] or not part or v['part_id']!=part['id']:abort(400,'Choose an active variant for this part and drawing revision.')
     version=form.get('variant_version',str(previous['version']) if previous else '')
     if version!=str(v['version']):abort(409,'Variant changed. Reload and select it again before saving.')
+    from .finish_profiles import require_current
+    require_current(conn,tenant,v)
     material_valid(conn,tenant,v)
     from .vendors import validate
     if v['outside']:validate(conn,tenant,v['outside']['vendor'],v['outside']['service'])
@@ -63,6 +65,8 @@ def validate(conn,tenant,rid):
         return
     live=catalog(conn,tenant).get(v['id'])
     if not part or v['part_id']!=part['id'] or not live or not live['active'] or live['version']!=v['version']:abort(409,'The selected variant changed or no longer matches. Edit this request and select it again.')
+    from .finish_profiles import require_current
+    require_current(conn,tenant,v)
     material_valid(conn,tenant,v)
     m=request_material(conn,tenant,rid)
     if not m or m['material_id']!=v['material_id'] or m['material_version']!=v['material_version']:abort(409,'Use the material configured for the selected variant.')
@@ -122,22 +126,26 @@ def register(app,db,roles_required,now):
                     value.update(active=False,reason='Admin retired this variant')
                     db().execute('INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],g.user['id'],'part_variant_saved','user:'+str(g.user['id']),json.dumps(value),now()))
                     return redirect(url_for('part_variants_admin',part_id=part_id))
-                label=request.form.get('label','').strip();erp=request.form.get('erp_pn','').strip();why=request.form.get('reason','').strip()
+                from .finish_profiles import selected as select_profile
+                profile_id=request.form.get('profile_id',old.get('profile_id','') if old else '')
+                profile=select_profile(db(),g.tenant['id'],profile_id,request.form.get('profile_version',old.get('profile_version','') if old else '')) if profile_id else None
+                if profile and any(x['part_id']==part_id and x.get('profile_id')==profile['id'] and x['id']!=ident for x in all_rows.values()):abort(409,'This part already has an assignment for this finish profile. Edit that variant instead.')
+                label=profile['label'] if profile else request.form.get('label','').strip()
+                erp=request.form.get('erp_pn','').strip();why=request.form.get('reason','').strip()
                 if not 1<=len(label)<=100 or len(erp)>100 or not 1<=len(why)<=500:abort(400,'Provide a finish / variant name and change reason within the field limits.')
                 if any(x['part_id']==part_id and x['label'].casefold()==label.casefold() and x['id']!=ident for x in all_rows.values()):abort(409,'A variant with that name already exists for this revision.')
                 material=next((m for m in materials(db(),g.tenant['id']) if str(m['id'])==request.form.get('material_id')),None)
                 if not material:abort(400,'Choose an active organization material.')
-                outside=None;selection=request.form.get('outside_choice','')
-                if selection:
-                    for vendor in vendors(db(),g.tenant['id']):
-                        for index,service in enumerate(vendor['services']):
-                            if selection==f"{vendor['id']}:{index}":outside=dict(vendor=vendor['name'],service=service,instructions=request.form.get('instructions','').strip(),inspection_requirements=request.form.get('inspection_requirements','').strip())
-                    if not outside or not 1<=len(outside['instructions'])<=350 or not 1<=len(outside['inspection_requirements'])<=2000:abort(400,'Choose an approved outside service and enter its work instructions and inspection checks.')
+                from .finish_profiles import parse_outside
+                outside=profile['outside'] if profile else parse_outside(db(),g.tenant['id'],request.form)
                 if material['required_service'] and (not outside or outside['service'].casefold()!=material['required_service'].casefold()):abort(400,'This material requires its outside service. Select the vendor/service and checks.')
                 value=dict(id=ident or 'VAR-'+secrets.token_hex(8),part_id=part_id,label=label,erp_pn=erp,material_id=material['id'],material_version=material['version'],material_name=material['name'],outside=outside,active=request.form.get('active')=='1',reason=why)
+                if profile:value.update(profile_id=profile['id'],profile_version=profile['version'])
                 db().execute('INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],g.user['id'],'part_variant_saved','user:'+str(g.user['id']),json.dumps(value),now()))
             return redirect(url_for('part_variants_admin',part_id=part_id))
-        entries=[v for v in catalog(db(),g.tenant['id']).values() if v['part_id']==part_id]
+        from .finish_profiles import catalog as profile_catalog,review_needed
+        profiles=profile_catalog(db(),g.tenant['id'])
+        entries=[dict(v,needs_review=review_needed(v,profiles)) for v in catalog(db(),g.tenant['id']).values() if v['part_id']==part_id]
         editing=next((v for v in entries if v['id']==request.args.get('edit')),None)
         if request.args.get('edit') and not editing:abort(404)
-        return render_template('part_variants.html',part=part,variants=entries,editing=editing,materials=materials(db(),g.tenant['id']),vendors=vendors(db(),g.tenant['id']))
+        return render_template('part_variants.html',part=part,variants=entries,editing=editing,profiles=list(profiles.values()),materials=materials(db(),g.tenant['id']),vendors=vendors(db(),g.tenant['id']))

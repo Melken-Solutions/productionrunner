@@ -174,6 +174,8 @@ def create_app(config=None):
     register_materials(app,db,roles_required)
     from .part_variants import register as register_part_variants
     register_part_variants(app,db,roles_required,now)
+    from .finish_profiles import register as register_finish_profiles
+    register_finish_profiles(app,db,roles_required,now)
     from .custom_fields import register as register_custom_fields
     register_custom_fields(app,db,roles_required)
     from .shop_setup import register as register_shop_setup

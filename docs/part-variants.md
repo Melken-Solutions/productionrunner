@@ -45,3 +45,11 @@ ledger, `part_variant_selected` request entries, and immutable
 and the existing write transaction guard each change. No schema migration or
 customer data backfill is performed. These ledgers must remain retained; they are
 configuration and production evidence, not disposable logs.
+
+## Reuse finishes across parts
+
+Organization Admin → Finish profiles defines a reusable finish name, optional approved outside vendor/service, instructions and inspection checks. Apply / review parts lets admins search, select up to 100 part revisions with checkboxes, choose each starting material and optional ERP item, then apply once. Materials and ERP items remain specific to each part revision; the profile does not replace the part's drawing or internal build plan.
+
+Existing variants can be copied to the finish library, then linked using their Edit screen. Copying alone does not link a variant. An existing same-name variant is never silently overwritten by bulk assignment.
+
+Editing or deactivating a profile marks linked variants Needs review and blocks their use for new work until reviewed and reapplied. Existing travelers retain their saved specifications. Applying to an inactive assignment explicitly reactivates it. Every change records the admin and time; assignments are organization-scoped and saved atomically. Finish profiles are organization-wide, not shared between customer organizations.

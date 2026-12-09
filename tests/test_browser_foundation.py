@@ -238,3 +238,19 @@ def test_planner_selects_variant_and_applies_finishing_defaults(app):
         saved=json.loads(rows(app,"SELECT detail FROM intake_events WHERE action='part_variant_selected' ORDER BY id DESC")[0][0]);assert saved['label']=='Black'
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_reusable_finish_checkbox_assignment(app):
+    from test_part_variants import setup
+    from test_finish_profiles import profile
+    from test_parts import add_part
+    c,pid,mid,_,_=setup(app)
+    p,_=profile(app,c)
+    other=add_part(c,pn='OTHER').location.split('/')[-1]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/finish_profiles.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,parts=[pid,other],material=mid,profile=p['id'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
