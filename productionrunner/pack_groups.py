@@ -138,9 +138,10 @@ def register(app, db, roles_required, now, event):
             state=progress(db(),tenant,t)
             if state['remaining'] and t['id'] not in grouped:candidates.append(dict(t,remaining=state['remaining']))
         defaults=db().execute('SELECT * FROM shipping_plans WHERE tenant_id=? AND ticket_id=?',(tenant,ticket_id)).fetchone()
+        shared_destination=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(tenant,defaults['destination_id'])).fetchone() if defaults else None
         if not defaults:
             defaults=db().execute('SELECT r.* FROM shipping_rules r JOIN intake_requests i ON i.tenant_id=r.tenant_id AND i.source=r.source WHERE i.tenant_id=? AND i.ticket_id=?',(tenant,ticket_id)).fetchone()
-        return render_template('pack_together.html',ticket=ticket,candidates=candidates,defaults=defaults or dict(purpose='order',method='parcel',label_owner='planner'),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(tenant,)).fetchall())
+        return render_template('pack_together.html',ticket=ticket,candidates=candidates,shared_destination=shared_destination,defaults=defaults or dict(purpose='order',method='parcel',label_owner='planner'),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(tenant,)).fetchall())
 
     @app.get('/pack-together/<int:group_id>')
     @roles_required()

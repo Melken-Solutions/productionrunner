@@ -158,3 +158,32 @@ def test_group_rejects_missing_or_foreign_destination(app):
     data.update(destination_id='999',purpose='order',method='parcel',label_owner='planner')
     assert post(c,f'/tickets/{a}/pack-together',**data).status_code==400
     assert not rows(app,'SELECT * FROM shipping_plans')
+
+
+def test_group_reuses_saved_destination_without_second_picker(app):
+    c,a,b,data=setup_group(app)
+    page=c.get(f'/tickets/{a}/pack-together')
+    assert page.status_code==200
+    assert b'Ship to Customer A' in page.data and b'123 Test Road' in page.data
+    assert b'<select name="destination_id"' not in page.data
+    assert b'<input type="hidden" name="destination_id" value="1">' in page.data
+    data.update(destination_id='1',purpose='order',method='fedex',label_owner='planner')
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==302
+    assert len(rows(app,'SELECT * FROM shipping_destinations'))==1
+
+
+def test_group_saved_destination_carries_to_unplanned_sibling(app):
+    from productionrunner.database import connect
+    c,a,b,data=setup_group(app)
+    with connect(app.config['DATABASE']) as conn:
+        conn.execute('DELETE FROM shipping_plans WHERE tenant_id=1 AND ticket_id=?',(b,))
+    data.update(destination_id='1',purpose='order',method='fedex',label_owner='planner')
+    assert post(c,f'/tickets/{a}/pack-together',**data).status_code==302
+    assert rows(app,'SELECT destination_id FROM shipping_plans WHERE ticket_id=?',(b,))[0][0]==1
+
+
+def test_group_only_prompts_for_destination_when_no_saved_plan(app):
+    c,a,b,data=setup_missing_plans(app)
+    page=c.get(f'/tickets/{a}/pack-together')
+    assert page.status_code==200
+    assert page.data.count(b'<select name="destination_id"')==1

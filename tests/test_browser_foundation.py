@@ -132,13 +132,14 @@ def test_operator_can_start_pause_resume_and_stop_from_shop_queue(app):
         server.shutdown();worker.join(timeout=5);server.server_close()
 
 
-def test_pack_together_creation_and_floor_notice_on_tablet(app):
-    from test_pack_groups import setup_missing_plans
-    c,a,b,data=setup_missing_plans(app)
+@pytest.mark.parametrize('existing_plan',[False,True])
+def test_pack_together_creation_and_floor_notice_on_tablet(app,existing_plan):
+    from test_pack_groups import setup_missing_plans,setup_group
+    c,a,b,data=(setup_group if existing_plan else setup_missing_plans)(app)
     server=make_server('127.0.0.1',0,app,threaded=True)
     worker=Thread(target=server.serve_forever,daemon=True);worker.start()
     try:
-        result=subprocess.run(['node','tests/browser/pack_groups.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,a=a,b=b)),capture_output=True,text=True,timeout=90)
+        result=subprocess.run(['node','tests/browser/pack_groups.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,a=a,b=b,existing_plan=existing_plan)),capture_output=True,text=True,timeout=90)
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
