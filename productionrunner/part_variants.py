@@ -103,6 +103,22 @@ def register(app,db,roles_required,now):
             return g.part_variants
         return dict(part_variants=choices,request_variant=lambda rid:saved(db(),g.tenant['id'],rid),job_variant=job)
 
+    @app.post('/parts/<part_id>/stock-finishes')
+    @roles_required('admin')
+    def stock_finish_policy(part_id):
+        from .parts import find_part
+        from .intake import actor
+        from .stock_finishes import policy
+        from .finish_profiles import write
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            actor(db(),g.tenant['id'],g.user['id'],('admin',))
+            find_part(db(),g.tenant['id'],part_id)
+            current=policy(db(),g.tenant['id'],part_id)
+            if request.form.get('version')!=str(current['version']):abort(409,'Stock finish policy changed. Reload before saving.')
+            write(db(),g.tenant['id'],g.user['id'],'stock_finish_policy_saved',dict(part_id=part_id,restricted=request.form.get('restricted')=='yes'),now())
+        return redirect(url_for('part_variants_admin',part_id=part_id))
+
     @app.route('/parts/<part_id>/variants',methods=['GET','POST'])
     @roles_required('admin')
     def part_variants_admin(part_id):
@@ -148,4 +164,5 @@ def register(app,db,roles_required,now):
         entries=[dict(v,needs_review=review_needed(v,profiles)) for v in catalog(db(),g.tenant['id']).values() if v['part_id']==part_id]
         editing=next((v for v in entries if v['id']==request.args.get('edit')),None)
         if request.args.get('edit') and not editing:abort(404)
-        return render_template('part_variants.html',part=part,variants=entries,editing=editing,profiles=list(profiles.values()),materials=materials(db(),g.tenant['id']),vendors=vendors(db(),g.tenant['id']))
+        from .stock_finishes import policy
+        return render_template('part_variants.html',stock_policy=policy(db(),g.tenant['id'],part_id),part=part,variants=entries,editing=editing,profiles=list(profiles.values()),materials=materials(db(),g.tenant['id']),vendors=vendors(db(),g.tenant['id']))

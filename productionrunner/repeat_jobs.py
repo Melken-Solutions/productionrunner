@@ -69,6 +69,9 @@ def snapshot(conn, tenant, tid):
     defaults=dict(item_type=source['item_type'] if source else 'standard',source=source['source'] if source else 'manual',source_reference='',requester=source['requester'] if source else '',destination=source['destination'] if source else '',required_date='',pn=ticket['pn'],revision=ticket['revision'],quantity=ticket['quantity'],description=source['description'] if source else ticket['instructions'] or ticket['pn'])
     from .part_variants import jobs
     variant=jobs(conn,tenant).get(tid)
+    if variant and variant.get('selection_kind')=='stock_finish_profile':
+        warnings.append('The source stock finish was '+variant['label']+'. Choose a reviewed manufacturing variant if making new parts.')
+        variant=None
     if variant:warnings.append('Review the copied finish / variant against the current catalog before release.')
     result=dict(variant=variant,ticket=dict(ticket),defaults=defaults,plan=plan,material=material,outside=vendor,warnings=list(dict.fromkeys(warnings)))
     result['fingerprint']=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()

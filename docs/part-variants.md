@@ -59,3 +59,12 @@ Editing or deactivating a profile marks linked variants Needs review and blocks 
 Ship from stock already requires a finish when the selected part has configured variants. The picker now selects Finish being picked before confirming. An assigned finish must match the saved stock traveler; a picker cannot substitute another finish. Older unpicked jobs with no assigned finish can select an active, reviewed variant. The finish is saved to both the job and linked request and included in the pick audit record.
 
 Planners/admins can expand Set / correct finish before picking on the stock pick page. The correction is audited, increments the job version and is blocked after pick acceptance. A picker with an older screen must reload. Existing jobs retain their saved finish specifications even when the catalog later changes. No manufacturing operations or vendor shipments are generated for already-finished shelf stock.
+
+
+## Shared finishes for stock shipments
+
+Admin defines reusable Finish profiles once. Ship from Stock offers active shared finishes for all unrestricted part revisions without applying them to individual PNs. Choose PN, finish and quantity; the same finish can be used across multiple lines. Parts with no required variant can use “No finish specified / as stocked.”
+
+Part-specific variants remain available for ERP item numbers and specifications. A shared profile with the same name or a profile linked to a part variant is not offered as a way around that variant, including when the variant needs review or is inactive. Admin can check **Restrict stock picking to this part’s configured variants** in Parts & drawings → Finishes & variants. A restricted part with no eligible variants cannot create a stock request.
+
+Shared stock finishes snapshot the label, profile version and part revision. They do not create a material requirement, manufacturing route or outside process. Existing stock travelers retain their chosen finish even if the library later changes; planner corrections are allowed only before picking. Manufacturing continues to use reviewed part-specific variants and build plans. This change does not alter existing production requirements or ERP inventory.

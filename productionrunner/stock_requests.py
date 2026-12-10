@@ -107,9 +107,8 @@ def create_request(conn, tenant, user, order, now):
         from .catalog import active
         active(conn, tenant, part['id'])
         from . import part_variants
-        variant = part_variants.collect(conn, tenant, part, dict(variant_id=vid, variant_version=vversion))
-        if not variant and any((v['part_id'] == part['id'] for v in part_variants.catalog(conn, tenant).values())):
-            abort(400, 'Choose the finish / variant of the approved stock.')
+        from .stock_finishes import collect
+        variant = collect(conn, tenant, part, dict(variant_id=vid, variant_version=vversion))
         stamp = now()
         tid = next_ticket_id(conn, stamp)
         if len(order.lines) > 1 and batch_id is None:

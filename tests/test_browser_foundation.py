@@ -333,3 +333,27 @@ def test_packing_station_return_acceptance_on_tablet(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_stock_request_finish_selection_on_tablet(app):
+    from test_part_variants import setup
+    c,pid,mid,data,v=setup(app)
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/stock_new_finish.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,part=pid,variant=v['id'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_shared_stock_request_finish_selection_on_tablet(app):
+    from test_stock_shared_finishes import setup_shared
+    c,pid,v=setup_shared(app);sign_in(c,'planner')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/stock_new_finish.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,part=pid,variant=v['id'],label=v['label'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

@@ -5,10 +5,10 @@
   function setup(line) {
     const choice=line.querySelector('[name=part_id]'),select=line.querySelector('[name=variant_id]'),version=line.querySelector('[name=variant_version]');
     function update() {
-      const matches=rows.filter(v=>v.part_id===choice.value);
-      select.replaceChildren(new Option(matches.length?'Choose finish / variant':'No variant required',''));
-      matches.filter(v=>v.active).forEach(v=>{const option=new Option(v.label+(v.erp_pn?' · '+v.erp_pn:''),v.id);option.dataset.version=v.version;select.add(option);});
-      select.required=matches.length>0;version.value='';
+      const data=rows[choice.value]||{options:[],required:false};
+      select.replaceChildren(new Option(!choice.value?'Choose a part first':data.required?'Choose finish / variant':'No finish specified / as stocked',''));
+      data.options.forEach(v=>{const option=new Option(v.choice_label,v.id);option.dataset.version=v.version;select.add(option);});
+      select.required=data.required;version.value='';
     }
     choice.addEventListener('change',update);
     select.addEventListener('change',()=>{version.value=select.selectedOptions[0]?.dataset.version||'';});
