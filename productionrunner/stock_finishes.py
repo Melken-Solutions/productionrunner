@@ -19,7 +19,7 @@ def library(conn, tenant):
         data = json.loads(row['detail'])
         policies[data['part_id']] = data['restricted']
     materials = {r['id']: r['version'] for r in conn.execute('SELECT id,version FROM materials WHERE tenant_id=? AND active=1', (tenant,))}
-    return dict(profiles=finish_profiles.catalog(conn, tenant), variants=list(part_variants.catalog(conn, tenant).values()), policies=policies, materials=materials)
+    return dict(default=finish_profiles.default_finish(conn, tenant)['profile_id'], profiles=finish_profiles.catalog(conn, tenant), variants=list(part_variants.catalog(conn, tenant).values()), policies=policies, materials=materials)
 
 
 def choices(data, part_id):
@@ -33,7 +33,13 @@ def choices(data, part_id):
             if p['active'] and p['id'] not in linked and p['label'].casefold() not in labels:
                 result.append(dict(id=p['id'], version=p['version'], label=p['label'], choice_label=p['label'] + ' · Shared finish', active=True, part_id=part_id, erp_pn='', outside=None, selection_kind='stock_finish_profile'))
     required = bool(variants or data['policies'].get(part_id, False))
-    return dict(options=sorted(result, key=lambda v: v['label'].casefold()), required=required)
+    default = data['profiles'].get(data.get('default', ''))
+    selected = ''
+    if default and default['active']:
+        matches = [v for v in result if v['id'] == default['id'] or v.get('profile_id') == default['id'] or v['label'].casefold() == default['label'].casefold()]
+        if len(matches) == 1:
+            selected = matches[0]['id']
+    return dict(options=sorted(result, key=lambda v: v['label'].casefold()), required=required, default_id=selected)
 
 
 def collect(conn, tenant, part, form):

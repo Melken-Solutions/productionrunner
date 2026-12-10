@@ -8,7 +8,9 @@
       const data=rows[choice.value]||{options:[],required:false};
       select.replaceChildren(new Option(!choice.value?'Choose a part first':data.required?'Choose finish / variant':'No finish specified / as stocked',''));
       data.options.forEach(v=>{const option=new Option(v.choice_label,v.id);option.dataset.version=v.version;select.add(option);});
-      select.required=data.required;version.value='';
+      select.required=data.required;
+      select.value=data.default_id||'';
+      version.value=select.selectedOptions[0]?.dataset.version||'';
     }
     choice.addEventListener('change',update);
     select.addEventListener('change',()=>{version.value=select.selectedOptions[0]?.dataset.version||'';});

@@ -50,7 +50,7 @@ def test_restriction_staleness_and_tenant_guard(app):
     assert post(c,f'/parts/{pid}/stock-finishes',version='0').status_code==409
     assert create(c,pid,finish).status_code==400
     with connect(app.config['DATABASE']) as conn:
-        assert choices(library(conn,1),pid)==dict(options=[],required=True)
+        assert choices(library(conn,1),pid)==dict(options=[],required=True,default_id='')
         assert not choices(library(conn,2),pid)['options']
     assert not rows(app,'SELECT * FROM tickets')
 

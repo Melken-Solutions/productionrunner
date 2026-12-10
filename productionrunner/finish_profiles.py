@@ -11,6 +11,11 @@ def catalog(conn,tenant):
     return rows
 
 
+def default_finish(conn,tenant):
+    row=conn.execute("SELECT id,detail FROM auth_events WHERE tenant_id=? AND action='stock_default_finish_saved' ORDER BY id DESC LIMIT 1",(tenant,)).fetchone()
+    return dict(profile_id=json.loads(row['detail'])['profile_id'],version=row['id']) if row else dict(profile_id='',version=0)
+
+
 def review_needed(variant,profiles):
     ident=variant.get('profile_id')
     if not ident:return False
@@ -55,6 +60,20 @@ def register(app,db,roles_required,now):
     from .materials import catalog as materials
     from .vendors import catalog as vendors
 
+    @app.post('/admin/finish-profiles/default')
+    @roles_required('admin')
+    def default_stock_finish():
+        tenant=g.tenant['id']
+        with db():
+            db().execute('BEGIN IMMEDIATE');actor(db(),tenant,g.user['id'],('admin',))
+            current=default_finish(db(),tenant)
+            if request.form.get('version')!=str(current['version']):abort(409,'Default finish changed. Reload before saving.')
+            ident=request.form.get('profile_id','')
+            profile=catalog(db(),tenant).get(ident)
+            if ident and (not profile or not profile['active']):abort(400,'Choose an active shared finish for this organization.')
+            write(db(),tenant,g.user['id'],'stock_default_finish_saved',dict(profile_id=ident,previous_profile_id=current['profile_id']),now())
+        return redirect(url_for('finish_profiles_admin'))
+
     @app.route('/admin/finish-profiles',methods=['GET','POST'])
     @roles_required('admin')
     def finish_profiles_admin():
@@ -84,7 +103,7 @@ def register(app,db,roles_required,now):
             source=variants.get(request.args['source_variant'])
             if not source:abort(404)
             editing=dict(id='',version=0,label=source['label'],outside=source['outside'],active=True)
-        return render_template('finish_profiles.html',profiles=list(profiles.values()),editing=editing,counts=counts,vendors=vendors(db(),tenant))
+        return render_template('finish_profiles.html',default_finish=default_finish(db(),tenant),profiles=list(profiles.values()),editing=editing,counts=counts,vendors=vendors(db(),tenant))
 
     @app.route('/admin/finish-profiles/<profile_id>/apply',methods=['GET','POST'])
     @roles_required('admin')
