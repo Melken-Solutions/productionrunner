@@ -21,6 +21,58 @@ def groups(conn, tenant):
     return result
 
 
+def save_group(conn, tenant, user, data, stamp, *, previous=None, new_tickets=False):
+    """Append group and per-job evidence within the caller's authorized transaction.
+
+    New stock travelers have no prior screens to invalidate. Existing travelers
+    (including removed members) must advance their version on every group edit.
+    Validation and transaction ownership remain with the calling workflow.
+    """
+    action = 'pack_group_updated' if previous else 'pack_group_created'
+    detail = dict(group_id=previous['id'], before={k:previous[k] for k in data}, after=data) if previous else data
+    entry = conn.execute(
+        'INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',
+        (tenant, user, action, 'user:'+str(user), json.dumps(detail), stamp),
+    )
+    group_id = previous['id'] if previous else entry.lastrowid
+    members = {m['ticket_id'] for m in data['members']}
+    if previous:
+        members.update(m['ticket_id'] for m in previous['members'])
+    for ticket_id in sorted(members):
+        conn.execute(
+            'INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',
+            (tenant, ticket_id, user, 'pack_together_updated' if previous else 'pack_together_created',
+             json.dumps(dict(group_id=group_id, **data)), stamp),
+        )
+        if not new_tickets:
+            conn.execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?', (tenant, ticket_id))
+    return group_id
+
+
+def validate_edit(conn, tenant, group, form, chosen):
+    """Reject stale edits and changes that would invalidate physical shipment evidence."""
+    old = {m['ticket_id']:m for m in group['members']}
+    if form.get('group_version') != str(group['version']):
+        abort(409, 'This group changed. Reload before editing.')
+    for ticket_id, member in old.items():
+        ticket = conn.execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?', (tenant,ticket_id)).fetchone()
+        if not ticket or str(ticket['version']) != form.get('version_'+ticket_id):
+            abort(409, 'A grouped job changed. Reload before editing.')
+        state = progress(conn, tenant, ticket)
+        if state['departed'] > member['baseline']:
+            abort(409, 'This group has departure records. Keep its shipment history and create a new group for remaining work.')
+        if ticket_id not in chosen and state['waiting']:
+            abort(409, 'A removed job is already packed. Correct its packing first, or approve separate departures.')
+    for ticket_id in set(old) | set(chosen):
+        labeled = conn.execute(
+            "SELECT 1 FROM shipping_boxes b JOIN shipping_loads s ON s.tenant_id=b.tenant_id AND s.id=b.load_id "
+            "WHERE b.tenant_id=? AND b.ticket_id=? AND b.voided=0 AND s.state IN ('requested','ready')",
+            (tenant,ticket_id),
+        ).fetchone()
+        if labeled:
+            abort(409, 'Reopen the shipping manifest before changing this group; its labels must match the revised shipment.')
+
+
 def active_for(conn, tenant, tid):
     return [group for group in groups(conn, tenant).values() if not group['released'] and any(m['ticket_id'] == tid for m in group['members']) and not status(conn, tenant, group)['complete']]
 
@@ -88,25 +140,13 @@ def register(app, db, roles_required, now, event):
                 actor(db(),tenant,g.user['id'],('planner','admin'))
                 group=editable_group() if group_id else None
                 old={m['ticket_id']:m for m in group['members']} if group else {}
-                if group:
-                    if request.form.get('group_version')!=str(group['version']):abort(409,'This group changed. Reload before editing.')
-                    for tid,m in old.items():
-                        t=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
-                        if not t or str(t['version'])!=request.form.get('version_'+tid):abort(409,'A grouped job changed. Reload before editing.')
-                        if progress(db(),tenant,t)['departed']>m['baseline']:abort(409,'This group has departure records. Keep its shipment history and create a new group for remaining work.')
                 chosen=request.form.getlist('job')
                 if (not group and ticket_id not in chosen) or not 2<=len(chosen)<=30 or len(set(chosen))!=len(chosen):
                     abort(400,'Choose 2 to 30 related jobs.' if group else 'Choose this job and at least one related job (up to 30).')
                 name=request.form.get('name','').strip()
                 if not 1<=len(name)<=120:abort(400,'Enter a group reference up to 120 characters.')
                 if group:
-                    for tid in set(old)|set(chosen):
-                        if db().execute("SELECT 1 FROM shipping_boxes b JOIN shipping_loads s ON s.tenant_id=b.tenant_id AND s.id=b.load_id WHERE b.tenant_id=? AND b.ticket_id=? AND b.voided=0 AND s.state IN ('requested','ready')",(tenant,tid)).fetchone():
-                            abort(409,'Reopen the shipping manifest before changing this group; its labels must match the revised shipment.')
-                    for tid in set(old)-set(chosen):
-                        t=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()
-                        if progress(db(),tenant,t)['waiting']:
-                            abort(409,'A removed job is already packed. Correct its packing first, or approve separate departures.')
+                    validate_edit(db(), tenant, group, request.form, chosen)
                 members=[];settings=None
                 destination=request.form.get('destination_id','')
                 purpose=request.form.get('purpose','order')
@@ -157,13 +197,7 @@ def register(app, db, roles_required, now, event):
                         abort(409,'Quantity cannot be reduced below the quantity already packed for this group. Correct packing first.')
                     members.append(dict(ticket_id=tid,quantity=quantity,baseline=old[tid]['baseline'] if tid in old else state['departed']))
                 data=dict(name=name,destination_id=settings[0],method=settings[1],label_owner=settings[2],members=members)
-                if group:
-                    gid=group_id
-                    log('pack_group_updated',dict(group_id=gid,before={k:group[k] for k in data},after=data))
-                else:gid=log('pack_group_created',data)
-                for tid in set(old)|{m['ticket_id'] for m in members}:
-                    event(tid,'pack_together_updated' if group else 'pack_together_created',json.dumps(dict(group_id=gid,**data)))
-                    db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,tid))
+                gid = save_group(db(), tenant, g.user['id'], data, now(), previous=group)
             return redirect(url_for('pack_group_detail',group_id=gid))
         ticket=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(tenant,ticket_id)).fetchone()
         if not ticket:abort(404)

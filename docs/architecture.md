@@ -8,6 +8,8 @@ ProductionRunner is a server-rendered Flask application with progressive JavaScr
 
 Organizations own catalog revisions, versioned build plans, requests, job tickets, station assignments, travelers, production and shipment records. A request captures demand; a released job snapshots the plan. Build templates belong to the part catalog. Inventory fulfillment, partial production, outside processing, rework and organization inspection policies are supported workflows; a manufacturing acceptance is distinct from physical departure.
 
+See [KISS refactoring review](kiss-refactoring.md) for the December 9 review, completed stock/packing extraction, and the next focused changes.
+
 ## Refactoring boundaries
 
 - `job_progress.py` owns the shared current-quantity overview used by TV boards and the job-progress page. Its detailed operation breakdown is separate from the exclusive overview. `tv_progress.py` remains a compatibility import. Fulfillment totals remain in `fulfillment.progress`; historical report measures are not interchangeable with current work-in-progress counts.

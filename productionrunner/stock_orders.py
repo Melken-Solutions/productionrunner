@@ -1,9 +1,7 @@
 """Stock fulfillment: explicit pick acceptance without manufacturing completions."""
 import json,secrets
-from datetime import date
 from flask import abort,g,request,session,render_template,redirect,url_for
-from .intake import actor,log,SOURCES
-from .jobrunner_ids import next_ticket_id
+from .intake import actor,SOURCES
 
 
 def info(conn,tenant,tid):
@@ -54,73 +52,13 @@ def register(app,db,roles_required,now,lock_ticket):
             return render_template('stock_new.html',parts=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? AND id NOT IN (SELECT part_id FROM part_catalog_controls WHERE archived=1) ORDER BY pn,revision',(g.tenant['id'],)).fetchall(),sources=SOURCES,stations=db().execute('SELECT * FROM stations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall(),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall())
         token=request.form.get('token')
         if not token or token!=session.get('stock_token'):abort(409,'Reload the stock request before submitting.')
-        if request.form.get('approved_stock')!='yes':abort(400,'Confirm stock availability and approved condition against your stock/ERP records.')
-        try:sid=int(request.form.get('station_id') or 0)
-        except ValueError:abort(400,'Choose a valid quantity and station.')
-        source=request.form.get('source');reference=request.form.get('source_reference','').strip();destination=request.form.get('destination','').strip();due=request.form.get('required_date','').strip()
-        part_ids=request.form.getlist('part_id');quantities=request.form.getlist('quantity')
-        variant_ids=request.form.getlist('variant_id') or ['']*len(part_ids)
-        variant_versions=request.form.getlist('variant_version') or ['']*len(part_ids)
-        if not 1<=len(part_ids)<=30 or any(len(x)!=len(part_ids) for x in (quantities,variant_ids,variant_versions)):
-            abort(400,'Choose 1 to 30 parts, each with a quantity and finish.')
-        if source not in SOURCES or not 1<=len(reference)<=500:abort(400,'Enter a source and order reference.')
-        dest_id=request.form.get('destination_id','')
-        if len(part_ids)>1 and not dest_id:abort(400,'Choose one approved shipping destination for these parts.')
-        if not dest_id and not 1<=len(destination)<=500:abort(400,'Enter the destination / recipient.')
-        if due:
-            try:date.fromisoformat(due)
-            except ValueError:abort(400,'Choose a valid required date.')
+        from .stock_requests import parse_request, create_request
+        order = parse_request(request.form)
         with db():
-            db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'])
-            # Retries return the original pick list rather than allocating more travelers.
-            for row in db().execute("SELECT ticket_id,detail FROM events WHERE tenant_id=? AND actor_id=? AND action='stock_order_created' ORDER BY id",(g.tenant['id'],g.user['id'])):
-                detail=json.loads(row['detail'])
-                if detail.get('token')==token:
-                    return redirect(url_for('stock_batch_pick',ticket_id=detail['batch_id']) if detail.get('batch_id') else url_for('stock_pick',ticket_id=row['ticket_id']))
-            dest=None
-            if dest_id:
-                if not dest_id.isascii() or not dest_id.isdigit():abort(400,'Choose an approved destination.')
-                dest=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],dest_id)).fetchone()
-                if not dest:abort(400,'Choose an active destination in your organization.')
-                destination=dest['name']
-            rule=db().execute('SELECT * FROM shipping_rules WHERE tenant_id=? AND source=?',(g.tenant['id'],source)).fetchone()
-            purpose=rule['purpose'] if rule else 'order';method=rule['method'] if rule else 'parcel';owner=rule['label_owner'] if rule else 'planner'
-            if sid and not db().execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],sid)).fetchone():abort(400,'Choose an active station.')
-            created=[];seen=set();batch_id=None
-            for pid,amount,vid,vversion in zip(part_ids,quantities,variant_ids,variant_versions):
-                try:quantity=int(amount)
-                except ValueError:abort(400,'Enter whole quantities for every part.')
-                if not 1<=quantity<=10000:abort(400,'Each quantity must be between 1 and 10000.')
-                if (pid,vid) in seen:abort(400,'Combine repeated entries for the same part and finish into one quantity.')
-                seen.add((pid,vid))
-                part=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? AND id=?',(g.tenant['id'],pid)).fetchone()
-                if not part:abort(400,'Choose a catalog part and revision.')
-                from .catalog import active
-                active(db(),g.tenant['id'],part['id'])
-                from . import part_variants
-                variant=part_variants.collect(db(),g.tenant['id'],part,dict(variant_id=vid,variant_version=vversion))
-                if not variant and any(v['part_id']==part['id'] for v in part_variants.catalog(db(),g.tenant['id']).values()):abort(400,'Choose the finish / variant of the approved stock.')
-                stamp=now();tid=next_ticket_id(db(),stamp)
-                if len(part_ids)>1 and batch_id is None:batch_id=tid
-                rid='REQ-'+secrets.token_hex(6).upper()
-                db().execute("INSERT INTO tickets(id,tenant_id,pn,revision,quantity,tracking,serials,instructions,created_by,created_at,state) VALUES(?,?,?,?,?,'batch','[]',?,?,?,'ready')",(tid,g.tenant['id'],part['pn'],part['revision'],quantity,'Fulfill from approved stock. Verify picked parts before packing.',g.user['id'],stamp))
-                db().execute("INSERT INTO intake_requests(id,tenant_id,item_type,source,source_reference,requester,destination,required_date,pn,revision,quantity,description,created_by,created_at) VALUES(?,?,'standard',?,?,?,?,?,?,?,?,?,?,?)",(rid,g.tenant['id'],source,reference,g.user['username'],destination,due,part['pn'],part['revision'],quantity,'Ship from approved stock — no manufacturing requested',g.user['id'],stamp))
-                db().execute("UPDATE intake_requests SET status='ticketed',ticket_id=? WHERE tenant_id=? AND id=?",(tid,g.tenant['id'],rid))
-                part_variants.save(db(),g.tenant['id'],g.user['id'],rid,variant,stamp)
-                if variant:db().execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'part_variant_applied',?,?)",(g.tenant['id'],tid,g.user['id'],json.dumps(variant),stamp))
-                detail=dict(token=token,batch_id=batch_id,part_id=part['id'],station_id=sid or None,source=source,source_reference=reference,destination=destination,approved_stock_confirmed=True)
-                db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],tid,g.user['id'],'stock_order_created',json.dumps(detail),stamp))
-                log(db(),g.tenant['id'],g.user['id'],rid,'stock_order_created',dict(ticket_id=tid,quantity=quantity),stamp)
-                if dest:
-                    db().execute('INSERT INTO shipping_plans VALUES(?,?,?,?,?,?,?,?)',(g.tenant['id'],tid,dest['id'],purpose,method,owner,source,reference))
-                    db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],tid,g.user['id'],'shipping_plan_saved',json.dumps(dict(destination_id=dest['id'],purpose=purpose,method=method,label_owner=owner,reason='Stock shipment planning')),stamp))
-                created.append(dict(ticket_id=tid,quantity=quantity,baseline=0))
-            if batch_id:
-                group=dict(name=reference[:120],destination_id=dest['id'],method=method,label_owner=owner,members=created)
-                gid=db().execute('INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],g.user['id'],'pack_group_created','user:'+str(g.user['id']),json.dumps(group),now())).lastrowid
-                for member in created:
-                    db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],member['ticket_id'],g.user['id'],'pack_together_created',json.dumps(dict(group_id=gid,**group)),now()))
-        return redirect(url_for('stock_batch_pick',ticket_id=batch_id) if batch_id else url_for('stock_pick',ticket_id=tid))
+            db().execute('BEGIN IMMEDIATE')
+            actor(db(), g.tenant['id'], g.user['id'])
+            tid, batch_id = create_request(db(), g.tenant['id'], g.user, order, now)
+        return redirect(url_for('stock_batch_pick', ticket_id=batch_id) if batch_id else url_for('stock_pick', ticket_id=tid))
 
     @app.route('/stock/pick-list/<ticket_id>',methods=['GET','POST'])
     @roles_required('planner','admin','operator')
