@@ -5,3 +5,10 @@ Planners and organization admins can select jobs on Work queue and Requests → 
 Each changed job uses the same priority write path as an individual change: its version increments, priority_changed audit is written, original HOT age is preserved, and a newly HOT released job emits the existing HOT floor notification. Existing HOT jobs receive the chosen priority but do not emit a new-job alert again. Reapplying the same priority is a no-op. Bulk clear is not included; individual Clear HOT remains available.
 
 The action revalidates organization, current membership/role, every selected version and current eligibility under one write lock. A stale, closed, cancelled or unavailable selection rejects the entire submission. Nothing is silently skipped. CSRF is required. Manual row selection and submission work without JavaScript; select-all and selection counts use the external script under the app CSP.
+
+
+## Dismissing HOT notices
+
+HOT notifications have a large Close button pinned at the top, and Escape closes them when a keyboard is available. Tablet and other app-page notices disappear after eight seconds; TV notices disappear after twelve seconds. Dismissals are remembered on that browser for the signed-in user and organization, including across page navigation and station changes. Other open tabs share dismissals. New alert events can still notify the user. Clearing browser storage clears this memory.
+
+Only TV displays use the flashing edge effect. Jobs remain HOT in the work queues. Closing or automatically hiding a notice is not acknowledgement and never starts work; Acknowledge remains an explicit recorded action.
