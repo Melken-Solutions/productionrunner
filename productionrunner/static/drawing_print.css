@@ -1,0 +1,3 @@
+@page{margin:10mm}
+html,body{margin:0;padding:0}section{height:250mm;break-after:page;page-break-after:always}section:last-child{break-after:auto;page-break-after:auto}canvas{display:block;width:100%;height:100%;object-fit:contain}
+@media print{section{height:100vh;break-inside:avoid}}

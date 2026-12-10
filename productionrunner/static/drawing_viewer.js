@@ -1,13 +1,39 @@
 'use strict';
 (() => {
  const dialog=document.querySelector('[data-drawing-viewer]');if(!dialog)return;
+ const printStyle=new URL('./drawing_print.css',document.currentScript.src);
+ let printing=false,printFrame=null;
  const assetRoot=new URL('./vendor/pdfjs/',document.currentScript.src);
  const close=dialog.querySelector('[data-drawing-close]');
  let trigger,documentPdf,pageNumber=1,zoom=1,rotation=0,sequence=0,chain=Promise.resolve(),renderTask,loadTask,opening=0,currentPath='';
  const retry=dialog.querySelector('[data-drawing-retry]');
  const status=dialog.querySelector('[data-pdf-status]'),area=dialog.querySelector('.drawing-canvas-area'),canvas=dialog.querySelector('canvas');
  const buttons=Array.from(dialog.querySelectorAll('[data-pdf-action]'));
- function controls(){buttons.forEach(b=>{b.disabled=!documentPdf||(b.dataset.pdfAction==='previous'&&pageNumber===1)||(b.dataset.pdfAction==='next'&&pageNumber===documentPdf.numPages)||(b.dataset.pdfAction==='out'&&zoom<=.5)||(b.dataset.pdfAction==='in'&&zoom>=4);});}
+ function controls(){buttons.forEach(b=>{b.disabled=printing||!documentPdf||(b.dataset.pdfAction==='previous'&&pageNumber===1)||(b.dataset.pdfAction==='next'&&pageNumber===documentPdf.numPages)||(b.dataset.pdfAction==='out'&&zoom<=.5)||(b.dataset.pdfAction==='in'&&zoom>=4);});}
+ async function printPdf(){
+  if(printing||!documentPdf)return;
+  const pdf=documentPdf,generation=opening;printing=true;controls();
+  printFrame?.remove();const frame=document.createElement('iframe');printFrame=frame;
+  frame.className='drawing-print-frame';frame.title='PDF print document';document.body.append(frame);
+  try{
+   const doc=frame.contentDocument;doc.title=dialog.querySelector('h2').textContent;
+   const style=doc.createElement('link');style.rel='stylesheet';style.href=printStyle.href;
+   await new Promise((resolve,reject)=>{style.onload=resolve;style.onerror=reject;doc.head.append(style);});
+   for(let n=1;n<=pdf.numPages;n++){
+    if(generation!==opening||!dialog.open)throw Error('closed');
+    status.textContent='Preparing PDF for printing · '+n+' of '+pdf.numPages;
+    const page=await pdf.getPage(n),base=page.getViewport({scale:1});
+    const scale=Math.min(150/72,8192/base.width,8192/base.height,Math.sqrt(16000000/(base.width*base.height)));
+    const viewport=page.getViewport({scale}),sheet=doc.createElement('section'),output=doc.createElement('canvas');
+    output.width=Math.ceil(viewport.width);output.height=Math.ceil(viewport.height);sheet.append(output);doc.body.append(sheet);
+    await page.render({canvasContext:output.getContext('2d'),viewport,intent:'print'}).promise;
+   }
+   if(generation!==opening||!dialog.open)throw Error('closed');
+   frame.contentWindow.focus();frame.contentWindow.print();
+   status.textContent='Print dialog opened. Choose your printer and paper size. Drawing is fitted to the page.';
+  }catch(error){if(generation===opening&&dialog.open)status.textContent='Unable to prepare printing. Tap Print PDF to try again.';frame.remove();}
+  finally{printing=false;controls();}
+ }
  function draw(){
   const id=++sequence;
   if(renderTask)renderTask.cancel();
@@ -35,6 +61,7 @@
   const generation=++opening;trigger=link;currentPath=path.href;
   if(!dialog.open)dialog.showModal();close.focus();
   sequence++;if(renderTask)renderTask.cancel();
+  buttons.forEach(button=>{button.disabled=true;});
   retry.hidden=true;canvas.hidden=true;status.textContent='Loading drawing…';dialog.querySelector('h2').textContent='Loading drawing…';
   dialog.querySelector('.drawing-external').hidden=true;
   dialog.querySelector('.drawing-toolbar').hidden=false;area.hidden=false;
@@ -66,10 +93,11 @@
  });
  retry.addEventListener('click',()=>openDrawing({href:currentPath}));
  close.addEventListener('click',()=>dialog.close());
- dialog.addEventListener('close',()=>{opening++;sequence++;if(renderTask)renderTask.cancel();trigger?.focus?.();});
+ dialog.addEventListener('close',()=>{opening++;sequence++;if(!printing){printFrame?.remove();printFrame=null;}if(renderTask)renderTask.cancel();trigger?.focus?.();});
  if(dialog.dataset.auto)openDrawing({href:dialog.dataset.auto});
  buttons.forEach(button=>button.addEventListener('click',()=>{
   if(!documentPdf)return;
+  if(button.dataset.pdfAction==='print'){printPdf();return;}
   switch(button.dataset.pdfAction){case 'previous':pageNumber=Math.max(1,pageNumber-1);break;case 'next':pageNumber=Math.min(documentPdf.numPages,pageNumber+1);break;case 'out':zoom=Math.max(.5,zoom-.5);break;case 'in':zoom=Math.min(4,zoom+.5);break;case 'fit':zoom=1;break;case 'rotate':rotation=(rotation+90)%360;break;}
   controls();draw();
  }));

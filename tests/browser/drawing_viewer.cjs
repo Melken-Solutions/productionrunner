@@ -12,13 +12,22 @@ await viewer.getByRole('button',{name:'Next',exact:true}).click();await viewer.g
 await viewer.getByRole('button',{name:'Fit',exact:true}).click();await viewer.getByText('Drawing ready · 100% of fit',{exact:true}).waitFor();
 await viewer.getByRole('button',{name:'Rotate',exact:true}).click();await page.waitForFunction(()=>{const c=document.querySelector('.drawing-canvas-area canvas');return !c.hidden&&c.width>c.height;});
 await page.screenshot({path:'/tmp/productionrunner-drawing-viewer.png'});
+// Print the complete PDF, not the zoomed/rotated screen canvas or app navigation.
+await page.evaluate(()=>{window.printCalls=0;new MutationObserver(()=>{const frame=document.querySelector('.drawing-print-frame');if(frame&&!frame.dataset.stubbed){frame.dataset.stubbed='yes';frame.contentWindow.print=()=>{window.printCalls++;};}}).observe(document.body,{childList:true});});
+await viewer.getByRole('button',{name:'Print PDF',exact:true}).click();
+await page.waitForFunction(()=>window.printCalls===1);
+const printed=await page.evaluate(()=>{const doc=document.querySelector('.drawing-print-frame').contentDocument;return {pages:doc.querySelectorAll('canvas').length,controls:doc.querySelectorAll('button,nav').length,sizes:[...doc.querySelectorAll('canvas')].map(c=>[c.width,c.height])};});
+assert.equal(printed.pages,2);assert.equal(printed.controls,0);assert.ok(printed.sizes.every(([w,h])=>w>0&&h>w));
+assert.ok(await viewer.isVisible());assert.ok(await viewer.getByText('Page 2 of 2',{exact:true}).isVisible());
+await viewer.getByRole('button',{name:'Print PDF',exact:true}).click();await page.waitForFunction(()=>window.printCalls===2);assert.equal(await page.locator('.drawing-print-frame').count(),1);
+
 await viewer.getByRole('button',{name:'Back to job',exact:true}).click();assert.equal(await viewer.isVisible(),false);assert.ok(page.url().endsWith('/packing/'+input.tid));
 await page.setViewportSize({width:390,height:844});await page.getByRole('navigation',{name:'Job documents'}).getByRole('link',{name:/Open drawing/}).click();await viewer.getByText(/Drawing ready/).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 await page.keyboard.press('Escape');assert.equal(await viewer.isVisible(),false);assert.deepEqual(failures,[]);
 await page.route('**/parts/*/drawing',route=>route.fulfill({status:200,contentType:'application/pdf',body:'invalid PDF'}));
 await page.reload();await page.getByRole('navigation',{name:'Shop Floor navigation'}).getByRole('link',{name:'Drawing',exact:true}).click();
 await viewer.getByText('Unable to load this drawing. Retry or ask your planner to check the PDF.',{exact:true}).waitFor();
-assert.ok(await viewer.getByRole('button',{name:'Retry',exact:true}).isVisible());
+assert.ok(await viewer.getByRole('button',{name:'Retry',exact:true}).isVisible());assert.ok(await viewer.getByRole('button',{name:'Print PDF',exact:true}).isDisabled());
 await page.unroute('**/parts/*/drawing');await viewer.getByRole('button',{name:'Retry',exact:true}).click();await viewer.getByText(/Drawing ready/).waitFor();
 await viewer.getByRole('button',{name:'Back to job',exact:true}).click();assert.equal(await viewer.isVisible(),false);
 

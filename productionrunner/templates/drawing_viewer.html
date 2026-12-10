@@ -2,6 +2,7 @@
 <div class="drawing-viewer-header"><div><h2 id="drawing-viewer-title">Drawing</h2><p>Verify the part number and revision before work.</p></div><button type="button" data-drawing-close>{{ 'Back to job' if ticket is defined and ticket else 'Back' }}</button></div>
 <div class="drawing-external" hidden><h3>PDF upload needed for in-app viewing</h3><p>This drawing is an external reference. Ask a planner or admin to upload its approved PDF to Parts &amp; drawings so it can be viewed here.</p><p class="preserve" data-external-reference></p></div>
 <div class="drawing-toolbar" role="group" aria-label="Drawing controls">
+<button type="button" data-pdf-action="print" disabled>Print PDF</button>
 <button type="button" data-pdf-action="previous" disabled>Previous</button><span data-pdf-page>Page —</span><button type="button" data-pdf-action="next" disabled>Next</button>
 <button type="button" data-pdf-action="out" disabled aria-label="Zoom out">−</button><button type="button" data-pdf-action="in" disabled aria-label="Zoom in">+</button><button type="button" data-pdf-action="fit" disabled>Fit</button><button type="button" data-pdf-action="rotate" disabled>Rotate</button>
 </div>

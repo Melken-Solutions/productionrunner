@@ -16,3 +16,9 @@ Changes:
 No permission, inspection, quantity-accounting, or approval rules were relaxed. Required measurements, serial identification and shipment references still require actual evidence. The layout audit is in `tests/browser/tablet_audit.cjs`; its screenshots and reports are generated under `/tmp/productionrunner-tablet-audit`.
 
 Browser simulation does not establish glove performance or native iPad Safari behavior. On the physical shop tablet, verify drawing zoom, the native dropdown and keyboard, and tap accuracy with the actual gloves used in production.
+
+## Print uploaded PDF drawings
+
+Print PDF is available in the shared in-app drawing viewer across Parts & drawings, jobs, planning and shop screens. It prepares every PDF page in its original orientation, independent of the on-screen page, zoom or rotation, then opens the device print dialog. The output contains drawing pages only, fitted to paper; it is not an exact-scale manufacturing template. Choose the printer and paper size in the device dialog. Closing or cancelling printing leaves the viewer open. External references require a PDF upload first.
+
+The automated touch-browser check verifies two pages are prepared, repeat printing, no app navigation in the output, and disabled printing after a PDF load failure. Physical printer output and iPad/AirPrint still need a device check with an available printer.

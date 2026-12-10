@@ -8,3 +8,5 @@
 @media(max-width:600px){.shop-floor .shop-nav.has-drawing{grid-template-columns:repeat(3,minmax(0,1fr))}.drawing-viewer{padding:10px}.drawing-viewer-header h2{font-size:19px}.drawing-toolbar{gap:6px}.drawing-toolbar button{padding:8px;min-width:56px}.drawing-viewer-footer>span{display:none}}
 
 .drawing-viewer button{min-height:48px;min-width:64px}.drawing-viewer [hidden]{display:none!important}
+
+.drawing-print-frame{position:fixed;left:-10000px;top:0;width:800px;height:1100px;border:0}
