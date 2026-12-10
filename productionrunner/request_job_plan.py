@@ -19,6 +19,15 @@ def get(conn, tenant, rid):
     return json.loads(row['data']) if row else None
 
 
+def vendor_operation(form):
+    service=form.get('outside_service','').strip()
+    instructions=form.get('outside_instructions','').strip()
+    checks=form.get('outside_inspection_requirements','').strip()
+    return dict(name=service if service and len(service)<=120 and '|' not in service else 'Outside processing',station_id=0,outside=True,first_piece=False,
+                instructions=instructions if len(instructions)<=350 else 'Perform the outside work according to the vendor instructions attached to this job.',
+                criteria=checks if len(checks)<=2000 else 'Verify all inbound inspection requirements in the vendor plan before accepting the returned parts.')
+
+
 def parse(form, previous=None):
     if form.get('request_plan_present') != 'yes':
         return previous
@@ -39,6 +48,12 @@ def parse(form, previous=None):
             item.update(station_id=int(step.get('station_id') or 0), outside=step.get('outside') is True, first_piece=step.get('first_piece') is True)
             item.update(provenance(step))
             cleaned['steps'].append(item)
+        if form.get('outside_required')=='yes':
+            if sum(step['outside'] for step in cleaned['steps'])>1:
+                abort(400,'Use one outside operation for this vendor plan.')
+            cleaned['steps']=[step for step in cleaned['steps'] if not step['outside']]
+            cleaned['steps'].append(vendor_operation(form))
+            if len(cleaned['steps'])>20:raise ValueError
         for stage in STAGES:
             value = plan.get(stage, {})
             cleaned[stage] = dict(station_id=int(value.get('station_id') or 0), criteria=str(value.get('criteria', '')).strip())

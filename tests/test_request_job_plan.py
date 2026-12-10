@@ -90,7 +90,31 @@ def test_outside_processing_follows_internal_work(app):
  plan['steps'].insert(0,dict(name='Coating',instructions='Coat',criteria='Check finish',station_id=0,outside=True,first_piece=False))
  outside=dict(outside_required='yes',outside_vendor='Coater',outside_service='Clear coating',outside_instructions='Protect threads',outside_inspection_requirements='Verify coverage',outside_due_date='2026-12-01')
  rid=receive(c,**payload(plan),**outside).location.split('/')[-1]
- assert decision(app,c,rid).status_code==409
- plan['steps'].append(plan['steps'].pop(0))
- assert post(c,f'/requests/{rid}/edit',**(FIELDS|payload(plan)|outside|dict(version=rv(app,rid),reason='Outside after internal work'))).status_code==302
+ saved=json.loads(rows(app,'SELECT data FROM request_job_plans')[0][0])
+ assert [s['name'] for s in saved['steps']]==['Cut','Drill','Clear coating']
+ assert saved['steps'][-1]['instructions']=='Protect threads'
  assert decision(app,c,rid).status_code==302
+
+
+def test_vendor_details_create_one_explicit_operation_without_duplicate_entry(app):
+ c,plan=setup(app)
+ outside=dict(outside_required='yes',outside_vendor='Coater',outside_service='Powder coat',outside_instructions='Coat black',outside_inspection_requirements='Verify coverage',outside_due_date='2030-01-01')
+ response=receive(c,**payload(plan),**outside);assert response.status_code==302
+ rid=response.location.split('/')[-1]
+ saved=json.loads(rows(app,'SELECT data FROM request_job_plans')[0][0])
+ assert [s['name'] for s in saved['steps']]==['Cut','Drill','Powder coat']
+ assert saved['steps'][-1]['outside'] is True
+ assert decision(app,c,rid).status_code==302
+ assert convert(app,c,rid).status_code==302
+ operation=rows(app,'SELECT o.name,o.sequence,s.service,s.operation_id FROM operations o JOIN outside_steps s ON s.operation_id=o.id')[0]
+ assert operation['name']==operation['service']=='Powder coat' and operation['sequence']==3
+ assert len(rows(app,'SELECT * FROM outside_steps'))==1
+
+
+def test_long_vendor_details_remain_in_vendor_plan_with_operation_reference(app):
+ c,plan=setup(app)
+ outside=dict(outside_required='yes',outside_vendor='Coater',outside_service='Powder coat',outside_instructions='A'*400, outside_inspection_requirements='B'*2100,outside_due_date='2030-01-01')
+ response=receive(c,**payload(plan),**outside);assert response.status_code==302
+ saved=json.loads(rows(app,'SELECT data FROM request_job_plans')[0][0])
+ assert 'vendor instructions' in saved['steps'][-1]['instructions']
+ assert rows(app,'SELECT instructions FROM request_outside')[0][0]=='A'*400

@@ -13,3 +13,9 @@ Receiving is not inspection approval. Outside-return inspection still requires t
 Each receipt is accepted or held as a whole. Partial receipts keep outstanding vendor quantities open. Failed receipts remain visible for documented reinspection. No routine click fabricates a receipt, changes actual quantities, starts work time or records shipment. The existing transaction, tenant checks, version checks, person/time records and immutable custody evidence remain in place.
 
 Sending and receiving controls plus previous inspection evidence are under **Vendor shipments, receiving & history**. Expand this section to record the physical return before inspection. No historical records or permissions are changed by this update.
+
+## Plan the outside operation once
+
+In a new production request or part build template, selecting **Outside processing** automatically adds one named service operation after internal work and before the final stages. Choose the vendor/service and enter instructions and inbound checks once; the route step uses those details. Applying a finishing variant follows the same route. Changing the service updates the step, and clearing outside processing removes it from the draft.
+
+The saved request also normalizes this operation on the server, so conversion cannot omit the vendor work from the JobRunner route. The operation owns the sending, receiving and return-inspection records. Full vendor instructions remain available when long text is represented by a concise reference in the route. Stock shipments still describe already-finished inventory and do not create this operation. Existing released jobs are not rewritten.

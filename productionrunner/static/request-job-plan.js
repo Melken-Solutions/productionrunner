@@ -4,6 +4,7 @@
   const list = document.getElementById('request-plan-steps');
   const addButton = document.getElementById('request-plan-add');
   let templateId = null;
+  const form=root.closest('form'), vendorRequired=form.elements.namedItem('outside_required');
   const library = JSON.parse(document.getElementById('operation-library-data').textContent);
   const saved = JSON.parse(document.getElementById('request-plan-data').textContent);
   const read = node => ({...Object.fromEntries([...node.querySelectorAll('[data-field]')].map(el => [el.dataset.field, el.type === 'checkbox' ? el.checked : el.value])), ...(node.dataset.templateKey ? {operation_template:node.dataset.templateKey, operation_template_version:Number(node.dataset.templateVersion)} : {})});
@@ -74,17 +75,46 @@
     function kind() {
       station.disabled = first.disabled = outside.checked;
       if (outside.checked) { station.value = ''; first.checked = false; }
+      row.querySelector('[data-operation-template]').disabled=outside.checked;
+      ['name','instructions','criteria'].forEach(key=>row.querySelector('[data-field="'+key+'"]').readOnly=outside.checked);
+      row.querySelector('[data-template-note]').textContent=outside.checked?'Outside processing · Vendor instructions and return checks below define this operation. Send → receive → approve return completes this step.':'Choose the station, then the operation. Instructions and checks fill automatically.';
     }
-    outside.addEventListener('change', kind); kind();
+    outside.addEventListener('change', () => {
+      kind();
+      if(vendorRequired){vendorRequired.checked=[...list.children].some(row=>row.querySelector('[data-field=outside]').checked);vendorRequired.dispatchEvent(new Event('change',{bubbles:true}));}
+    }); kind();
     row.addEventListener('click', e => {
       const action = e.target.dataset.action;
-      if (action === 'remove') row.remove();
+      if (action === 'remove') {
+        row.remove();
+        if(outside.checked && vendorRequired){vendorRequired.checked=false;vendorRequired.dispatchEvent(new Event('change',{bubbles:true}));}
+      }
       if (action === 'up' && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
       if (action === 'down' && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
       sync();
     });
     list.append(row); sync();
   }
+  function syncVendor() {
+    if(!vendorRequired?.checked)return;
+    const value=key=>form.elements.namedItem('outside_'+key)?.value.trim()||'';
+    const instructions=value('instructions'),checks=value('inspection_requirements');
+    const data={name:value('service') && value('service').length<=120 && !value('service').includes('|')?value('service'):'Outside processing',station_id:0,outside:true,first_piece:false,
+      instructions:instructions.length<=350?instructions:'Perform the outside work according to the vendor instructions attached to this job.',
+      criteria:checks.length<=2000?checks:'Verify all inbound inspection requirements in the vendor plan before accepting the returned parts.'};
+    const existing=[...list.children].filter(row=>row.querySelector('[data-field=outside]').checked);
+    if(existing.length){fill(existing[0],data);existing[0].querySelector('[data-template-note]').textContent='Outside processing · Send → receive → approve return completes this operation. Edit vendor instructions and return checks below.';existing.slice(1).forEach(row=>row.remove());}
+    else if(list.children.length<20)add(data);
+    sync();
+  }
+  vendorRequired?.addEventListener('change',()=>{
+    if(!vendorRequired.checked)[...list.children].filter(row=>row.querySelector('[data-field=outside]').checked).forEach(row=>row.remove());
+    syncVendor();sync();
+  });
+  ['service','instructions','inspection_requirements','vendor'].forEach(key=>{
+    const field=form.elements.namedItem('outside_'+key);
+    field?.addEventListener('input',syncVendor);field?.addEventListener('change',syncVendor);
+  });
   root.addEventListener('loadtemplate', event => {
     const plan = event.detail || {};
     templateId = plan.template_id || null;
@@ -106,6 +136,7 @@
   (saved?.steps || [{}]).forEach(add);
   addButton.addEventListener('click', () => add());
   root.addEventListener('input', sync); root.addEventListener('change', sync);
-  root.closest('form').addEventListener('submit', sync);
+  form.addEventListener('submit', () => {syncVendor();sync();});
+  syncVendor();
   sync();
 })();
