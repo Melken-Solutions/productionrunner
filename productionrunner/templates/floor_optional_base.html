@@ -1,0 +1,4 @@
+{# Shared operator navigation on pages also used by planners and inspectors. #}
+{% extends 'shop_base.html' if 'operator' in g.roles and 'planner' not in g.roles and 'admin' not in g.roles else 'base.html' %}
+{% block content %}{% if 'operator' in g.roles and 'planner' not in g.roles and 'admin' not in g.roles %}{{ super() }}{% else %}{{ self.floor_content() }}{% endif %}{% endblock %}
+{% block shop_content %}{% block floor_content %}{% endblock %}{% endblock %}

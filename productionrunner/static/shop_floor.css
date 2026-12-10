@@ -44,3 +44,40 @@
 .shop-floor .operator-documents .drawing-primary{min-height:72px;flex:1 1 100%;font-size:22px}
 
 @media(max-width:600px){.shop-floor .shop-nav.has-drawing{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Tablet touch surfaces: keep words intact and secondary controls off the work. */
+.shop-floor [hidden]{display:none!important}
+.shop-floor .shop-nav>a,.shop-floor .shop-nav summary{overflow-wrap:normal;word-break:normal;min-width:0}
+.shop-floor fieldset,.shop-floor .stack,.shop-floor .grid>*{min-width:0}
+.shop-floor input,.shop-floor select,.shop-floor textarea{max-width:100%;min-width:0}
+.shop-floor label.check{min-height:56px;display:flex;align-items:center;gap:14px;padding:12px;border-radius:8px;cursor:pointer}
+.shop-floor input[type=checkbox],.shop-floor input[type=radio]{flex-shrink:0;width:28px;height:28px;min-height:28px;margin:0}
+.shop-floor .inspection-choices input{width:1px;height:1px;min-height:0}
+.shop-floor #hot-sound{position:static;display:block;min-height:56px;margin:16px 24px;max-width:calc(100% - 48px);font-size:18px}
+.shop-floor .operator-job-header{padding-bottom:16px;margin-bottom:16px}
+.shop-floor .operator-job-header .work-identity{margin:8px 0}
+.shop-floor .operator-job-header .operator-documents{margin:12px 0}
+.shop-floor .operator-stage-quantity{padding:12px 16px}
+.shop-floor .operator-stage-quantity strong{font-size:1.75rem}
+@media(max-width:900px){
+ .shop-floor .shop-nav,.shop-floor .shop-nav.has-drawing{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .shop-floor .shop-nav>a,.shop-floor .shop-nav summary{min-height:64px}
+ .shop-floor #choose-station,.shop-floor #station-controls,.shop-floor [id^="return-"]{scroll-margin-top:170px}
+ .shop-floor .grid{grid-template-columns:1fr}
+ .shop-floor .inspection-choices{flex-wrap:wrap}
+ .shop-floor .inspection-choices>*{flex:1 1 120px}
+}
+@media(max-height:600px) and (orientation:landscape){.shop-floor .shop-nav{position:static}}
+.shop-floor .shop-nav>a.button,.shop-floor .shop-nav>a[data-message-alert],.shop-floor .shop-nav .shop-menu summary{min-height:64px}
+.shop-floor .job-card h3{font-size:22px;line-height:1.3;overflow-wrap:anywhere}
+
+@media(max-width:900px){
+ .shop-floor .tablet-manifest,.shop-floor .tablet-manifest tbody{display:block;width:100%}
+ .shop-floor .tablet-manifest tr{display:block;border:1px solid #bccbd0;border-radius:10px;margin:12px 0;padding:12px}
+ .shop-floor .tablet-manifest tr:first-child{display:none}
+ .shop-floor .tablet-manifest td{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;border:0;padding:8px 0;overflow-wrap:anywhere}
+ .shop-floor .tablet-manifest td::before{content:attr(data-label);display:block;font-weight:700;color:#526a78;font-size:16px;margin-bottom:4px}
+ .shop-floor .tablet-manifest td button{min-width:120px}
+}
+
+@media(max-width:600px){.shop-floor .tablet-manifest td{grid-template-columns:1fr;gap:4px}}

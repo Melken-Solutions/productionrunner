@@ -383,3 +383,53 @@ def test_outside_service_becomes_explicit_operation_on_tablet(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+@pytest.mark.parametrize('kind',['work','work-running','inspection','packing','outside','stock','stock-multi','group'])
+def test_tablet_screen_audit(app,kind):
+    if kind in {'work','work-running'}:
+        from test_work_tracking import setup,act
+        c,tid,code,ops=setup(app)
+        if kind=='work-running':assert act(app,c,code,'start').status_code==302
+        pages=[('today','/today'),('stations','/shop-floor?change_station=1'),('station-jobs','/shop-floor?station=1'),('work','/work/'+code),('messages','/messages'),('job-help',f'/tickets/{tid}/messages/new')]
+        if kind=='work-running':pages=[('work-running','/work/'+code)]
+        message=post(c,f'/tickets/{tid}/messages/new',category='Drawing question',note='')
+        assert message.status_code==302
+        pages.append(('conversation',message.location))
+    elif kind=='group':
+        from test_group_fulfillment import ready_group
+        from test_shipping import box
+        c,a,b,gid=ready_group(app)
+        bid=box(app,c,a)
+        assert post(c,'/shipping',box_id=str(bid)).status_code==302
+        pages=[('pack-together',f'/pack-together/{gid}'),('manifest','/shipping/1'),('shipping-queue','/shipping')]
+    elif kind=='stock-multi':
+        from test_stock_multi import setup
+        c,ids,data=setup(app)
+        result=post(c,'/stock/new',**data);assert result.status_code==302
+        sign_in(c,'operator')
+        pages=[('stock-multi',result.location)]
+    elif kind=='inspection':
+        from test_inspection_policy import waiting,enable
+        c,tid=waiting(app);enable(app,c)
+        pages=[('inspection','/inspection/'+tid)]
+    elif kind=='packing':
+        from test_fulfillment import accepted,move
+        c,tid=accepted(app)
+        assert move(app,c,tid,'pack',quantity='1').status_code==302
+        pages=[('packing','/packing/'+tid),('departure','/departure/'+tid),('labels',f'/tickets/{tid}/shipping')]
+    elif kind=='outside':
+        from test_outside_returns import returned
+        c,path,op,rid=returned(app);sign_in(c,'operator')
+        pages=[('outside-returns','/outside/returns'),('outside-review',path+'/outside')]
+    else:
+        from test_stock_finishes import order
+        c,path,pid,data,v=order(app);sign_in(c,'operator')
+        pages=[('stock-queue','/stock'),('stock-pick',path)]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/tablet_audit.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,pages=pages,kind=kind)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

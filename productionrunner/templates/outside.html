@@ -1,6 +1,6 @@
 {% extends 'outside_base.html' %}
 {% macro hidden(ticket) %}<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ ticket.version }}">{% endmacro %}
-{% macro amount(units) %}{% if units %}<label>Exact serial numbers (one per line)<textarea name="serials" required rows="3"></textarea></label>{% else %}<label>Quantity<input name="quantity" type="number" min="1" required></label>{% endif %}{% endmacro %}
+{% macro amount(units) %}{% if units %}<label>Exact serial numbers (one per line)<textarea name="serials" required rows="3"></textarea></label>{% else %}<label>Quantity<input name="quantity" type="number" inputmode="numeric" min="1" required></label>{% endif %}{% endmacro %}
 {% block outside_content %}
 <p><a href="{{ url_for('ticket_detail',ticket_id=ticket.id) }}">← Job ticket</a> · <a href="{{ url_for('route_assignments',ticket_id=ticket.id) }}">Routing assignments &amp; release</a></p>
 <h1>Outside processing</h1><p>{{ ticket.id }} · {{ ticket.pn }} · Revision {{ ticket.revision }} · {{ ticket.quantity }} units</p>

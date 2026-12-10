@@ -5,6 +5,7 @@ Shop users: open **Help** in the app for the request → production → inspecti
 ## Planning and shop work
 
 - [Tablet operator workspace](operator-workspace.md)
+- [Tablet usability review and touch checks](tablet-usability.md)
 - [Outside returns: inspection approval and continuing work](outside-returns.md)
 
 - [Job Plan, approval and release](job-plan.md)
