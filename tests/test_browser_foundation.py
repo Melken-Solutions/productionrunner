@@ -436,7 +436,10 @@ def test_tablet_screen_audit(app,kind):
 
 
 def test_hot_notice_dismissal_persists_and_auto_hides_without_acknowledging(app):
-    c=app.test_client();sign_in(c,'operator')
+    c=app.test_client();sign_in(c,'admin')
+    for name in ('Laser 1','Packing'):
+        assert post(c,'/admin/stations',name=name,reason='Browser fixture').status_code==302
+    sign_in(c,'operator')
     server=make_server('127.0.0.1',0,app,threaded=True)
     worker=Thread(target=server.serve_forever,daemon=True);worker.start()
     try:

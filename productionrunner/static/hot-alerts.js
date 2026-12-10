@@ -19,7 +19,10 @@
   const url=new URL('/hot-alerts',location.origin);url.searchParams.set('tv',tv?'1':'0');if(station)url.searchParams.set('station',station);if(cursor!==null)url.searchParams.set('after',cursor);
   const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok||r.redirected)throw Error('Connection unavailable');const data=await r.json();
   allowed=data.chime;sound.hidden=!allowed;
-  const fresh=data.alerts.filter(a=>cursor!==null&&a.id>cursor);const visible=data.alerts.filter(a=>!dismissed.has(a.id));
+  // App navigation establishes a quiet baseline, including a newly selected station.
+  // Only arrivals after that baseline may interrupt the operator.
+  const fresh=data.alerts.filter(a=>cursor!==null&&a.id>cursor&&!dismissed.has(a.id));
+  const visible=tv?data.alerts.filter(a=>!dismissed.has(a.id)):(first?[]:fresh);
   if(visible.length){items.replaceChildren();document.getElementById('hot-heading').textContent=`${visible.length} HOT ${visible.length===1?'job':'jobs'}`;
    for(const a of visible){const row=text('div','');row.dataset.id=a.id;row.append(text('strong',`HOT ${a.priority} · ${a.pn} · ${a.quantity} pieces`),text('p',`${a.ticket_id} · ${a.stations.map(s=>s.name).join(', ')||'Station not assigned'}`));
     if(!tv){const link=text('a','Open job');link.className='button';link.href='/shop-floor/work/'+encodeURIComponent(a.ticket_id);if(!document.body.classList.contains('shop-floor'))link.href='/tickets/'+encodeURIComponent(a.ticket_id);const ack=text('button','Acknowledge');ack.type='button';ack.addEventListener('click',async()=>{ack.disabled=true;try{const form=new URLSearchParams({csrf:widget.dataset.csrf});if(data.station)form.set('station',data.station);const reply=await fetch(`/hot-alerts/${a.id}/acknowledge`,{method:'POST',body:form});if(!reply.ok)throw Error();dismissed.add(a.id);remember();row.remove();if(!items.children.length)notice.hidden=true;document.getElementById('hot-feedback').textContent='Acknowledged — production has not been started.';}catch{ack.disabled=false;document.getElementById('hot-feedback').textContent='Not saved. Please try acknowledging again.';}});row.append(link,ack);}
@@ -27,7 +30,7 @@
    }notice.hidden=false;
    if(fresh.length&&!first){if(tv){document.body.classList.remove('hot-pulse');void document.body.offsetWidth;document.body.classList.add('hot-pulse');}chime();}
    clearTimeout(timer);timer=setTimeout(closeNotice,tv?12000:8000);
-  }else if(!tv)notice.hidden=true;
+  }
   cursor=data.cursor;try{localStorage.setItem(key,String(cursor));}catch{}first=false;
  }catch{if(!notice.hidden)document.getElementById('hot-feedback').textContent='Alerts disconnected — check the live queue.';}finally{busy=false;}}
  poll();setInterval(poll,10000);window.addEventListener('online',poll);
