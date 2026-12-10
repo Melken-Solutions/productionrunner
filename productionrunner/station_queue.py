@@ -40,6 +40,20 @@ def travelers(conn, tenant, station, ticket_id=None):
         common=dict(ticket_id=ticket['id'],pn=ticket['pn'],revision=ticket['revision'],order_quantity=ticket['quantity'],hot=ticket['hot_priority'],accepted=delivery['accepted'],due=req['required_date'] if req else '',shipment=shipment)
         def add(unit, stage, label, status, amount, op=None, note=''):
             output.append(dict(common,planned_day=planned.get((ticket['id'],unit['id']),planned.get((ticket['id'],None),{})).get('day'),code=unit['id'] or ticket['id'],unit_id=unit['id'],traveler=unit.get('serial') or ticket['id'],quantity=amount,stage=stage,operation_id=op['id'] if op else None,operation=label,status=status,note=note,operator=op['assigned_operator'] or 'Shared / unassigned' if op else 'Authorized inspector' if stage=='inspection' else 'Operator / planner'))
+        # Vendor return approval is handled at the job's packing station, before
+        # normal production/packing becomes available. Do not count it as packed.
+        if plan and live and plan['data']['packing']['station_id']==station:
+            from .outside_processing import ledger
+            for op in ops:
+                vendor_step=outside_step(conn,tenant,op['id'])
+                if not vendor_step:continue
+                for receipt in ledger(conn,tenant,op['id']):
+                    if receipt['kind']!='receive' or (receipt['inspection'] and receipt['inspection']['result']=='pass'):continue
+                    held=bool(receipt['inspection'])
+                    add(dict(id=None), 'outside_return', 'Outside return · '+vendor_step['service'],
+                        'held' if held else 'inspection', receipt['quantity'], op,
+                        vendor_step['vendor']+' · '+('On hold — needs reinspection' if held else 'Returned — awaiting inspection approval'))
+                    output[-1].update(receipt_id=receipt['id'],operator='Authorized independent inspector')
         for raw in units[ticket['id']] or [dict(id=None,state=ticket['state'],quantity=ticket['quantity'],scrapped=0)]:
             unit=dict(raw)
             if unit['scrapped'] or 'depart' in moves[unit['id']]:continue

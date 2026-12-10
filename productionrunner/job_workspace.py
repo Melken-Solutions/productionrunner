@@ -48,7 +48,9 @@ def overview(conn, tenant, ticket, user, roles, station=None):
             candidates=[r for r in travelers(conn,tenant,station,ticket_id=tid) if r['status'] in {'running','paused','ready','setup','inspection'}]
             candidates.sort(key=lambda r:0 if r['status'] in {'running','paused'} else 1)
             for item in candidates:
-                if item['stage']=='inspection':
+                if item['stage']=='outside_return':
+                    action('Review returned parts','outside_detail',ticket_id=tid,_anchor='return-'+str(item['receipt_id']));break
+                elif item['stage']=='inspection':
                     if inspect(item['code'],item['unit_id']):break
                 elif item['stage']=='packing':
                     action('Pack job','packing_work',ticket_id=tid);break

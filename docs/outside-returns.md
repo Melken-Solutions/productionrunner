@@ -2,7 +2,9 @@
 
 Open **Outside returns** from the main navigation, the shop-floor More menu, or the admin view switcher. This list shows physical receipts that are awaiting return inspection or on hold. Planner/admin Today also shows received quantities needing approval; it no longer only highlights shipments still at the vendor.
 
-1. Select **Review returned parts**. Pending receipts appear above shipment history, with vendor, received quantity, receiver and return requirements. Open the approved drawing without leaving the application.
+Returned parts also appear in an **Outside returns** section at the job’s configured **Packing station**, including its Today view and station TV board. This uses the station assigned in the job plan, regardless of its name. Pending and held receipt quantities remain visible until accepted; they are not counted as packed or ready for packing.
+
+1. Select **Review returned parts** (or **Review & approve return** from the Packing station). Pending receipts appear above shipment history, with vendor, received quantity, receiver and return requirements. Open the approved drawing without leaving the application.
 2. An authorized **Inspector** chooses the return inspection result, then **Accept returned parts** or **Hold returned parts**. Routine specified checks can be confirmed without typing. Choose measured results or a completed check sheet when evidence must be recorded, and enter the results/reference. Explicit recorded-measurement requirements cannot use checks-only acceptance. Hold reasons include damage, finish/vendor work and quantity/identity discrepancies; Other requires details.
 3. On acceptance, select **Continue job**. Operators go to the next available station controls; planners/inspectors can open the traveler. Individual serial/lot links let accepted travelers advance independently. A whole-batch job waits until its entire quantity is returned and accepted. Final production inspection and packing/shipping checks still apply.
 
