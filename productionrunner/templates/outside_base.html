@@ -1,0 +1,4 @@
+{% extends 'base.html' %}
+{% block body_class %}shop-floor{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='shop_floor.css') }}">{% endblock %}
+{% block content %}<nav aria-label="Outside processing navigation"><a class="button secondary" href="{{ url_for('index') }}">All jobs</a> <a class="button secondary" href="{{ url_for('outside_returns') }}">Outside returns</a>{% if ticket is defined %}{% set drawing=drawing_for(ticket) %}{% if drawing %} <a class="button" data-open-drawing href="{{ url_for('view_drawing',part_id=drawing.id) }}">Open drawing</a>{% endif %}{% endif %}</nav>{% block outside_content %}{% endblock %}{% endblock %}

@@ -82,6 +82,8 @@ def register(app,db,roles_required,now):
             if d['available'] or d['waiting']:add('Ready to pack / ship',f"{d['available']} accepted awaiting packing · {d['waiting']} packed awaiting departure; checks and labels may still be needed.",'delivery_detail')
             for outside in db().execute('SELECT x.*,COALESCE((SELECT SUM(CASE m.kind WHEN \'send\' THEN m.quantity ELSE -m.quantity END) FROM outside_moves m WHERE m.tenant_id=x.tenant_id AND m.operation_id=x.operation_id),0) AS outstanding FROM outside_steps x WHERE x.tenant_id=? AND x.ticket_id=?',(tenant,ticket['id'])):
                 if outside['outstanding']>0 and outside['due_date']<=day:add('Outside returns',f"{outside['vendor']} · {outside['outstanding']} at vendor · due {outside['due_date']}",'outside_detail')
+                returned=db().execute("SELECT COALESCE(SUM(m.quantity),0) FROM outside_moves m WHERE m.tenant_id=? AND m.operation_id=? AND m.kind='receive' AND NOT EXISTS(SELECT 1 FROM outside_inspections i WHERE i.tenant_id=m.tenant_id AND i.receipt_id=m.id AND i.result='pass')",(tenant,outside['operation_id'])).fetchone()[0]
+                if returned:add('Outside returns',f"{returned} returned from {outside['vendor']} — awaiting inspection approval or on hold.",'outside_detail')
         from .job_messages import threads
         messages=[dict(t) for t in threads(db(),tenant,g.user['id'],g.roles) if t['status']!='resolved']
         for m in messages:

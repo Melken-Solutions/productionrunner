@@ -1,0 +1,20 @@
+<section class="card" id="return-{{ item.receipt.id }}">
+<h2>{{ item.receipt.quantity }} returned · {{ item.plan.service }}</h2>
+<p>{{ item.plan.vendor }} · Receipt #{{ item.receipt.id }} · Received by {{ item.receipt.username }}</p>
+{% if item.receipt.inspection %}<p class="alert">On hold — review the findings before reinspection.</p><p>{{ item.receipt.inspection.notes }}</p>{% endif %}
+<h3>Check these requirements</h3><p class="preserve">{{ item.plan.inspection_requirements }}</p>
+{% set p=job_plan(ticket) %}{% set cfg=p.data.operations.get(item.op.id|string) if p else none %}
+{% if cfg and cfg.criteria!=item.plan.inspection_requirements %}<p class="preserve">{{ cfg.criteria }}</p>{% endif %}
+{% if 'inspector' not in g.roles %}<p class="alert">Awaiting an authorized Inspector. Receiving records the return; inspection approval lets production continue. Ask your admin to assign the Inspector role to the person responsible for return checks.</p>
+{% elif item.blocker %}<p class="alert">{{ item.blocker }}</p>
+{% elif cancellation_for(ticket) %}<p class="alert">This job is cancelled.</p>
+{% else %}
+<form method="post" class="stack" action="{{ url_for('outside_action',ticket_id=ticket.id,operation_id=item.op.id,action='inspect') }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ ticket.version }}"><input type="hidden" name="receipt_id" value="{{ item.receipt.id }}"><input type="hidden" name="touch_return" value="yes">
+<label>Return inspection result<select name="return_check" required><option value="">Choose result</option>{% for key,label in return_checks.items() if key!='checks_passed' or not item.measurements_required %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+<details {% if item.measurements_required %}open{% endif %}><summary>Measurements / check sheet / other findings (when needed)</summary><label>Inspection details<textarea name="plan_evidence" maxlength="3800"></textarea></label></details>
+<p>Accept confirms the full {{ item.receipt.quantity }}-piece receipt meets every requirement above. Record measurements whenever the drawing or requirements call for them.</p>
+<button name="result" value="pass">Accept returned parts</button><button class="secondary" name="result" value="fail">Hold returned parts</button>
+</form>
+{% endif %}
+</section>

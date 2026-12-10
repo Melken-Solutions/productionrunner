@@ -1,0 +1,5 @@
+{% extends 'outside_base.html' %}{% block outside_content %}
+<h1>Returned parts awaiting inspection</h1>
+<p>These parts are back from a vendor but still need acceptance before production can continue.</p>
+{% for item in items %}<section class="card"><h2>{{ item.ticket.pn }} · {{ item.ticket.id }}</h2><p>{{ item.receipt.quantity }} pieces · {{ item.plan.vendor }} · {{ item.plan.service }}</p><p>{{ 'On hold — needs reinspection' if item.receipt.inspection else 'Awaiting return inspection' }}</p>{% if 'inspector' not in g.roles %}<p>Inspector role required to approve.</p>{% elif item.blocker %}<p>{{ item.blocker }}</p>{% endif %}<a class="button" href="{{ url_for('outside_detail',ticket_id=item.ticket.id,_anchor='return-' ~ item.receipt.id) }}">Review returned parts</a></section>{% else %}<p>No returned parts are waiting for inspection.</p>{% endfor %}
+{% endblock %}

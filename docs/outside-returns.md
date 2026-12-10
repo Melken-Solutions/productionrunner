@@ -1,0 +1,13 @@
+# Return inspection and continuing vendor work
+
+Open **Outside returns** from the main navigation, the shop-floor More menu, or the admin view switcher. This list shows physical receipts that are awaiting return inspection or on hold. Planner/admin Today also shows received quantities needing approval; it no longer only highlights shipments still at the vendor.
+
+1. Select **Review returned parts**. Pending receipts appear above shipment history, with vendor, received quantity, receiver and return requirements. Open the approved drawing without leaving the application.
+2. An authorized **Inspector** chooses the return inspection result, then **Accept returned parts** or **Hold returned parts**. Routine specified checks can be confirmed without typing. Choose measured results or a completed check sheet when evidence must be recorded, and enter the results/reference. Explicit recorded-measurement requirements cannot use checks-only acceptance. Hold reasons include damage, finish/vendor work and quantity/identity discrepancies; Other requires details.
+3. On acceptance, select **Continue job**. Operators go to the next available station controls; planners/inspectors can open the traveler. Individual serial/lot links let accepted travelers advance independently. A whole-batch job waits until its entire quantity is returned and accepted. Final production inspection and packing/shipping checks still apply.
+
+Receiving is not inspection approval. Outside-return inspection still requires the Inspector role and a person who did not send, receive or contribute to production of those parts. The screen explains when the logged-in person cannot approve. A combined admin/planner role does not automatically grant inspection authority; an admin can assign Inspector to the responsible qualified person in People & access. Small-shop final-inspection policy does not override the separate outside-return independence rule.
+
+Each receipt is accepted or held as a whole. Partial receipts keep outstanding vendor quantities open. Failed receipts remain visible for documented reinspection. No routine click fabricates a receipt, changes actual quantities, starts work time or records shipment. The existing transaction, tenant checks, version checks, person/time records and immutable custody evidence remain in place.
+
+Sending and receiving controls plus previous inspection evidence are under **Vendor shipments, receiving & history**. Expand this section to record the physical return before inspection. No historical records or permissions are changed by this update.

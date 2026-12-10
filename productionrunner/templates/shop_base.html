@@ -4,5 +4,5 @@
 <a class="button secondary" href="{{ url_for('shop_floor',change_station='1',_anchor='choose-station') }}">Change station</a>
 {% if nav_drawing %}<a class="button drawing-primary" data-open-drawing href="{{ url_for('view_drawing',part_id=nav_drawing.id) }}">Drawing</a>{% endif %}
 {% include 'message_alert.html' %}
-<details class="shop-menu"><summary>More</summary><div class="shop-menu-links"><a href="{{ url_for('index') }}">All jobs</a><a href="{{ url_for('stock_queue') }}">Stock picks</a><a href="{{ url_for('help_guide') }}">Help</a><a href="{{ url_for('account_security') }}">Account security</a></div></details>
+<details class="shop-menu"><summary>More</summary><div class="shop-menu-links"><a href="{{ url_for('index') }}">All jobs</a><a href="{{ url_for('stock_queue') }}">Stock picks</a><a href="{{ url_for('outside_returns') }}">Outside returns</a><a href="{{ url_for('help_guide') }}">Help</a><a href="{{ url_for('account_security') }}">Account security</a></div></details>
 </nav>{% block shop_content %}{% endblock %}{% endblock %}

@@ -42,7 +42,7 @@ jobs:
           tests/test_lots.py tests/test_daily_work.py tests/test_tv_progress.py
           tests/test_station_messages.py tests/test_shipping.py tests/test_stock_orders.py
           tests/test_stock_finishes.py tests/test_stock_multi.py tests/test_pack_groups.py
-          tests/test_group_fulfillment.py
+          tests/test_group_fulfillment.py tests/test_outside_processing.py tests/test_outside_returns.py
   browser-workflows:
     runs-on: ubuntu-latest
     steps:

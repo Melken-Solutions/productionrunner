@@ -1,7 +1,8 @@
 """Planner-defined vendor operations with immutable custody and inspection evidence."""
 import json
+import re
 from datetime import date, datetime, timezone
-from flask import abort, g, request, render_template, redirect, url_for
+from flask import abort, g, request, render_template, redirect, url_for, session
 from .intake import actor
 from .dispatch import released
 
@@ -55,6 +56,76 @@ def status(conn, tenant, operation, unit=None, include_vendor=True, moves=None):
     return ' / '.join(parts) or f"Outside processing · {plan['vendor']} · {plan['service']}"
 
 
+RETURN_CHECKS = {
+    'checks_passed': 'All specified return checks passed; no measured values required',
+    'measurements': 'Measured results recorded',
+    'recorded': 'Completed check sheet referenced',
+    'damage': 'Hold — damaged parts',
+    'finish': 'Hold — finish or vendor work does not meet requirements',
+    'quantity': 'Hold — wrong parts or quantity discrepancy',
+    'other': 'Other findings',
+}
+
+
+def inspection_blocker(conn, tenant, ticket_id, receipt, shipment, user):
+    """The same independence rule explains the screen and protects the write."""
+    if user in {receipt['actor_id'], shipment['actor_id']}:
+        return 'A different inspector must approve this return because you sent or received it.'
+    from .work_tracking import contributed
+    for uid in receipt['units'] or [None]:
+        if contributed(conn, tenant, ticket_id, uid, user):
+            return 'A different inspector must approve this return because you worked on its production.'
+        query = ('SELECT 1 FROM unit_completions WHERE tenant_id=? AND unit_id=? AND actor_id=?' if uid
+                 else 'SELECT 1 FROM operations WHERE tenant_id=? AND ticket_id=? AND completed_by=?')
+        if conn.execute(query, (tenant, uid or ticket_id, user)).fetchone():
+            return 'A different inspector must approve this return because you worked on its production.'
+    return ''
+
+
+def return_measurements_required(conn, tenant, ticket_id, op, plan):
+    from .job_plan import current
+    job_plan=current(conn,tenant,ticket_id)
+    cfg=job_plan['data']['operations'].get(str(op),{}) if job_plan else {}
+    criteria=plan['inspection_requirements']+' '+cfg.get('criteria','')
+    return bool(cfg.get('measurements_required') or re.search(
+        r'(?:record|document|capture)\s+(?:the\s+|actual\s+)?(?:measured|measurements|dimensions|numeric)',criteria,re.I))
+
+
+def return_workspace(conn, tenant, ticket_id, operations, user):
+    pending=[];accepted=[]
+    for op in operations:
+        plan=step(conn,tenant,op['id'])
+        if not plan:continue
+        moves=ledger(conn,tenant,op['id'])
+        shipments={m['id']:m for m in moves if m['kind']=='send'}
+        for receipt in (m for m in moves if m['kind']=='receive'):
+            if receipt['inspection'] and receipt['inspection']['result']=='pass':
+                accepted.append(receipt)
+            else:
+                pending.append(dict(op=op,plan=plan,receipt=receipt,measurements_required=return_measurements_required(conn,tenant,ticket_id,op['id'],plan),
+                    blocker=inspection_blocker(conn,tenant,ticket_id,receipt,shipments[receipt['parent_id']],user)))
+    return dict(pending_returns=pending,accepted_returns=accepted)
+
+
+def return_inspection_evidence(form):
+    choice=form.get('return_check','');result=form.get('result')
+    details=form.get('plan_evidence','').strip()
+    if choice not in RETURN_CHECKS or result not in {'pass','fail'}:
+        abort(400,'Choose Accept or Hold and the return inspection result.')
+    if result=='pass' and choice not in {'checks_passed','measurements','recorded'}:
+        abort(400,'Resolve the findings before accepting these returned parts, or choose Hold.')
+    if result=='fail' and choice not in {'damage','finish','quantity','other'}:
+        abort(400,'Choose the reason these returned parts need to stay on hold.')
+    if choice in {'measurements','recorded','other'} and not details:
+        abort(400,'Enter the measured results, check-sheet reference or other findings.')
+    notes=RETURN_CHECKS[choice]+(': '+details if details else '')
+    if len(notes)>4000:abort(400,'Keep inspection evidence within 4000 characters.')
+    evidence_form=form.copy()
+    evidence_form['verification_result']=choice if result=='pass' else 'other'
+    evidence_form['plan_evidence']=details if result=='pass' else notes
+    return notes,evidence_form
+
+
 def register_outside(app, db, roles_required, now, lock_ticket, event):
     def ticket(tid):
         row = db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],tid)).fetchone()
@@ -83,7 +154,17 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
     @roles_required()
     def outside_detail(ticket_id):
         t=ticket(ticket_id)
-        return render_template('outside.html',ticket=t,operations=operations(ticket_id),ledger=lambda op:ledger(db(),g.tenant['id'],op['id']),units=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial',(g.tenant['id'],ticket_id)).fetchall())
+        ops=operations(ticket_id)
+        return render_template('outside.html',ticket=t,operations=ops,return_checks=RETURN_CHECKS,**return_workspace(db(),g.tenant['id'],ticket_id,ops,g.user['id']),ledger=lambda op:ledger(db(),g.tenant['id'],op['id']),units=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial',(g.tenant['id'],ticket_id)).fetchall())
+
+    @app.get('/outside/returns')
+    @roles_required('planner','admin','operator','inspector')
+    def outside_returns():
+        items=[]
+        for t in db().execute("SELECT DISTINCT t.* FROM tickets t JOIN outside_moves m ON m.tenant_id=t.tenant_id AND m.ticket_id=t.id WHERE t.tenant_id=? AND m.kind='receive' AND NOT EXISTS(SELECT 1 FROM outside_inspections i WHERE i.tenant_id=m.tenant_id AND i.receipt_id=m.id AND i.result='pass') AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY t.created_at,t.id",(g.tenant['id'],)):
+            for item in return_workspace(db(),g.tenant['id'],t['id'],operations(t['id']),g.user['id'])['pending_returns']:
+                items.append(dict(item,ticket=t))
+        return render_template('outside_returns.html',items=items)
 
     @app.post('/tickets/<ticket_id>/outside/<int:operation_id>/plan')
     @roles_required('planner','admin')
@@ -128,7 +209,11 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
             op=next(o for o in operations(ticket_id) if o['id']==operation_id)
             moves=ledger(db(),g.tenant['id'],operation_id)
             units=db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchall()
-            notes=text('notes',4000);stamp=now();ids=[]
+            evidence_form=None
+            if action=='inspect' and request.form.get('touch_return')=='yes':
+                notes,evidence_form=return_inspection_evidence(request.form)
+            else:notes=text('notes',4000)
+            stamp=now();ids=[]
             purchase_order=request.form.get('purchase_order',plan['reference'] or '').strip()
             if len(purchase_order)>200 or any(ord(ch)<32 for ch in purchase_order):abort(400,'Purchase Order Number must be at most 200 characters without control characters.')
             if action in {'send','receive'}:
@@ -179,14 +264,12 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
                 if result not in {'pass','fail'}:abort(400,'Choose pass or fail.')
                 shipment=next(m for m in moves if m['id']==receipt['parent_id'])
                 user=g.user['id'];ids=receipt['units']
-                if user in {receipt['actor_id'],shipment['actor_id']}:abort(403,'Receiving inspection must be independent of sending and receiving.')
-                from .work_tracking import contributed
-                for uid in ids or [None]:
-                    if contributed(db(),g.tenant['id'],ticket_id,uid,user):abort(403,'Production contributors cannot inspect this receipt.')
-                    query='SELECT 1 FROM unit_completions WHERE tenant_id=? AND unit_id=? AND actor_id=?' if uid else 'SELECT 1 FROM operations WHERE tenant_id=? AND ticket_id=? AND completed_by=?'
-                    if db().execute(query,(g.tenant['id'],uid or ticket_id,user)).fetchone():abort(403,'Production contributors cannot inspect this receipt.')
+                blocker=inspection_blocker(db(),g.tenant['id'],ticket_id,receipt,shipment,user)
+                if blocker:abort(403,blocker)
+                if evidence_form is not None and result=='pass' and request.form.get('return_check')=='checks_passed' and return_measurements_required(db(),g.tenant['id'],ticket_id,operation_id,plan):
+                    abort(400,'This return requires recorded measurements. Enter the results or completed check-sheet reference.')
                 from .job_plan import evidence
-                evidence(db(),g.tenant['id'],ticket_id,operation_id,event,unit=ids,passing=result=='pass')
+                evidence(db(),g.tenant['id'],ticket_id,operation_id,event,unit=ids,passing=result=='pass',form=evidence_form)
                 row=db().execute('INSERT INTO outside_inspections(tenant_id,ticket_id,receipt_id,result,actor_id,notes,created_at) VALUES(?,?,?,?,?,?,?)',(g.tenant['id'],ticket_id,receipt['id'],result,user,notes,stamp))
                 log(ticket_id,'outside_inspection_'+result,dict(operation_id=operation_id,receipt_id=receipt['id'],inspection_id=row.lastrowid,notes=notes),ids)
                 if result=='pass':
@@ -205,4 +288,6 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
                             db().execute('UPDATE tickets SET state=? WHERE tenant_id=? AND id=?',('in_progress' if remaining else 'awaiting_inspection',g.tenant['id'],ticket_id))
             else:abort(400,'Unknown outside processing action.')
             db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id))
+        if action=='inspect':session['outside_feedback']='Returned parts accepted. Open Continue job to see the next available step.' if result=='pass' else 'Return placed on hold. These parts cannot continue until reinspection passes.'
+        elif action=='receive':session['outside_feedback']='Return recorded. An independent inspector must approve these parts before work continues.'
         return redirect(url_for('outside_detail',ticket_id=ticket_id))
