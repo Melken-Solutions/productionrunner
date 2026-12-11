@@ -1,0 +1,13 @@
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+(async()=>{const input=JSON.parse(require('fs').readFileSync(0,'utf8'));const browser=await chromium.launch(process.env.PR_BROWSER_EXECUTABLE?{executablePath:process.env.PR_BROWSER_EXECUTABLE}:{});
+try{const context=await browser.newContext({viewport:{width:768,height:1024},hasTouch:true});await context.addCookies([{name:'session',value:input.cookie,url:input.base}]);const page=await context.newPage();await page.goto(input.base+'/packing/'+input.tid);
+const form=page.locator('[data-packing-form]');await form.locator('[name=quantity]').fill('1');
+assert.equal(await form.locator('[name=confirm][type=checkbox]').count(),0);
+await form.locator('[name=packing_check_0][value=fail]').check({force:true});await form.locator('[data-mark-ready]').click();assert.ok(await form.locator('[name=packing_check_0][value=fail]').isChecked());assert.ok(await form.locator('[data-pack-submit]').isDisabled());
+await form.locator('[name=packing_check_0][value=pass]').check({force:true});await form.getByRole('button',{name:'Confirm physically packed',exact:true}).click();
+await page.getByRole('heading',{name:'Packing recorded',exact:true}).waitFor();assert.ok(await page.getByText('1 pieces packed in this record.',{exact:true}).isVisible());await page.reload();
+await page.getByRole('link',{name:'Review physical departure',exact:true}).click();await page.locator('[name=destination]').fill('Customer receiving');await page.locator('[name=reference]').fill('DEL-TABLET-1');await page.locator('[data-mark-ready]').click();
+assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+assert.ok(await page.locator('[data-pack-submit]').isEnabled());
+await page.getByRole('button',{name:'Confirm physically departed',exact:true}).click();await page.getByRole('heading',{name:'Departure recorded',exact:true}).waitFor();assert.ok(await page.getByText('Reference: DEL-TABLET-1',{exact:true}).isVisible());assert.equal(await page.getByRole('heading',{name:'All requested pieces have departed'}).count(),0);
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

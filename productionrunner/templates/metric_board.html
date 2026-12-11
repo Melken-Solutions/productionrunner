@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Team results · ProductionRunner</title><link rel="stylesheet" href="{{ url_for('static',filename='metric-board.css') }}">{% include 'brand_theme.html' %}<script src="{{ url_for('static',filename='metric-board.js') }}" defer></script></head>
+<body data-feed="{{ url_for('metric_board_data') }}" data-device-version="{{ g.tv_device.version if g.tv_device else '' }}">
+<header><div><div class="brand">{% include 'brand_identity.html' %}</div><h1>Team results</h1></div><nav aria-label="Metric board navigation">{% if 'display' not in g.roles %}<a href="{{ url_for('index') }}">Back to ProductionRunner</a>{% endif %}{% if not g.tv_device %}<a href="{{ url_for('tv_boards') }}">Boards</a>{% endif %}<button id="fullscreen">Full screen</button></nav></header>
+<p id="freshness" role="status">Loading results…</p>
+<main><table aria-label="Production and shipping results"><thead><tr><th scope="col">Period</th><th scope="col">Produced</th><th scope="col">Shipped<br>from stock</th><th scope="col">Total<br>shipped</th></tr></thead><tbody id="metric-periods">{% for name in ['This week','Last week','This month','Last month','This year'] %}<tr><th scope="row">{{ name }}<small>Loading…</small></th><td>—</td><td>—</td><td>—</td></tr>{% endfor %}</tbody></table></main>
+<footer>Pieces · Produced = final inspection accepted · Total shipped includes stock and production<br><span id="period-note">Weeks start Monday. Current periods are totals so far.</span></footer>
+<noscript>JavaScript is required to show live results.</noscript>
+</body></html>

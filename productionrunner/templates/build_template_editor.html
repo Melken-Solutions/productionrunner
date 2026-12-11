@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block content %}
+<p><a href="{{ url_for('part_detail',part_id=part.id) }}">← Part &amp; drawing</a></p><h1>Build template · {{ part.pn }} · Rev {{ part.revision }}</h1>
+<p>Set up how this part is made. Production requests will load these defaults. No production order, quantity, delivery date or ERP reference is needed here.</p>
+{% if current and current.part_id!=part.id %}<p class="alert">The current template is for another drawing revision. Approving this plan replaces the current template for this PN; existing jobs keep their plans.</p>{% endif %}
+<p><a class="button" href="{{ url_for('view_drawing',part_id=part.id) }}" data-open-drawing>Open drawing</a></p>
+<form method="post" class="card stack"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="template_version" value="{{ current.revision if current else 0 }}">
+{% set chosen=content.get('material') %}{% if material_catalog() or chosen %}<label>Material<select name="material_id" required><option value="">Choose material</option>{% for m in material_catalog() %}<option value="{{ m.id }}" {% if chosen and chosen.material_id==m.id %}selected{% endif %}>{{ m.name }}{% if m.required_service %} — requires {{ m.required_service }}{% endif %}</option>{% endfor %}</select></label><label>Material / handling instructions<textarea name="material_notes" maxlength="1000">{{ chosen.notes if chosen else '' }}</textarea></label>{% endif %}
+{% include 'build_preset_picker.html' %}
+{% include 'request_job_plan_fields.html' %}
+
+<label class="check"><input type="checkbox" name="confirm" value="yes" required>I reviewed this build plan against the drawing revision and approve it for repeat production.</label><button>Approve &amp; save build template</button><a href="{{ url_for('part_detail',part_id=part.id) }}">Return to part</a></form><script src="{{ url_for('static',filename='vendor-choice.js') }}" defer></script>{% endblock %}

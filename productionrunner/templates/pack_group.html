@@ -1,0 +1,20 @@
+{% extends 'shop_base.html' %}
+{% block extra_head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='inspection.css') }}"><script src="{{ url_for('static',filename='group-fulfillment.js') }}" defer></script>{% endblock %}
+{% block shop_content %}
+<h1>Pack together · {{ group.name }}</h1>
+{% if not group.released and not state.complete and ('planner' in g.roles or 'admin' in g.roles) %}<a class="button secondary" href="{{ url_for('edit_pack_group',group_id=group.id) }}">Edit group</a>{% endif %}
+{% set feedback=session.pop('group_feedback',none) %}{% if feedback %}<p class="alert" role="status">{{ feedback }}</p>{% endif %}
+{% if destination %}<p><strong>Ship to {{ destination.name }}</strong> · {{ destination.address }}</p>{% endif %}
+{% if group.released %}<p class="alert">Separate departures approved: {{ group.reason }}. Normal packing and departure checks still apply.</p>
+{% elif state.complete %}<p class="alert" role="status">All grouped quantities have departed.</p>
+{% else %}<p class="alert">{{ 'All jobs ready to ship together' if state.ready else 'Waiting for ' ~ state.waiting ~ ' related job(s) to be packed' }}.</p>{% endif %}
+{% set can_act=('operator' in g.roles or 'planner' in g.roles or 'admin' in g.roles) and not group.released and not state.complete %}
+{% if can_act %}
+{% if not state.ready %}{% set mode='pack' %}{% include 'group_movement_form.html' %}
+{% elif boxed and not manifest_ready %}<section class="card"><h2>Shipment needs attention</h2><p>These jobs already have box/label records. Bring the group quantities onto one manifest and finish its labels before confirming departure here.</p><a class="button" href="{{ url_for('shipping_detail',lid=load.id) if load else url_for('shipping_queue') }}">Open shared shipment</a></section>
+{% else %}{% set mode='depart' %}{% include 'group_movement_form.html' %}{% endif %}
+{% endif %}
+<details><summary>Related jobs &amp; individual records</summary>{% for m in items %}<p><a href="{{ url_for('ticket_detail',ticket_id=m.ticket_id) }}">{{ m.ticket_id }} · {{ m.pn }}</a> · {{ m.quantity }} grouped · {{ m.remaining }} still to ship · {{ m.packed }} packed onsite{% if m.blocked %} · Needs planner attention{% endif %} · <a href="{{ url_for('packing_work',ticket_id=m.ticket_id) }}">Individual packing</a> · <a href="{{ url_for('ticket_shipping',ticket_id=m.ticket_id) }}">Boxes &amp; labels</a></p>{% endfor %}</details>
+{% if receipts %}<details><summary>Saved group actions</summary>{% for receipt in receipts %}<p>{{ receipt.created_at }} · {{ receipt.username }} · {{ 'Packed' if receipt.kind=='pack' else 'Shipped' }}{% if receipt.reference %} · {{ receipt.reference }}{% endif %}</p><ul>{% for r in receipt.records %}<li><a href="{{ url_for('delivery_receipt',ticket_id=r.ticket_id,record_id=r.record_id) }}">{{ r.ticket_id }} · {{ r.quantity }} pieces</a></li>{% endfor %}</ul>{% endfor %}</details>{% endif %}
+{% if not group.released and not state.complete and ('planner' in g.roles or 'admin' in g.roles) %}<details><summary>Approve separate departures / correct this grouping</summary><p>This removes the together requirement for all remaining quantities in this group. It does not record a shipment.</p><form method="post" action="{{ url_for('release_pack_group',group_id=group.id) }}" class="stack"><input type="hidden" name="csrf" value="{{ session.csrf }}"><label>Reason<select name="reason" required><option value="">Choose reason</option>{% for r in reasons %}<option>{{ r }}</option>{% endfor %}</select></label><button>Approve separate departures</button></form></details>{% endif %}
+{% endblock %}
