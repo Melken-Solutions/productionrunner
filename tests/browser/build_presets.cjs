@@ -30,6 +30,8 @@ assert.equal(await page.locator('#preset-steps [name=operation_key]').count(),2)
 await page.locator('#preset-add').click();await page.locator('#preset-steps [name=operation_key]').last().selectOption('countersink');
 await page.locator('#preset-steps [data-action=up]').last().click();
 assert.deepEqual(await page.locator('#preset-steps [name=operation_key]').evaluateAll(es=>es.map(e=>e.value)),['laser','countersink','deburr']);
+await page.getByText('Inspection, packing and shipping defaults',{exact:true}).click();
+await page.locator('[name=inspection_station]').selectOption({label:'Packing'});
 await page.getByRole('button',{name:'Save preset',exact:true}).click();await page.waitForURL(i.base+'/admin/build-presets');
 assert.deepEqual(errors,[]);
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

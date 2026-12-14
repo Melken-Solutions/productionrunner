@@ -37,7 +37,7 @@ def resolved(conn,tenant):
             sid=ref['station_id'] or op['station_id']
             candidates=[s for s in op.get('station_ids',[]) if s in stations]
             if not sid and len(candidates)==1:sid=candidates[0]
-            if sid not in stations or (op.get('station_ids') and sid not in op['station_ids']):sid=0
+            if sid not in stations or (kind=='production' and op.get('station_ids') and sid not in op['station_ids']):sid=0
             if kind=='production':dxf=dxf or op['dxf_required']
             return dict(name=op['name'],instructions=op['instructions'],criteria=op['criteria'],
                         station_id=sid,outside=False,first_piece=op['first_piece'],
@@ -80,7 +80,8 @@ def register(app,db,roles_required,now):
                         try:sid=int(sid or 0)
                         except ValueError:abort(400,'Choose a valid station.')
                         if sid and not db().execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,sid)).fetchone():abort(400,'Choose an active station in this organization.')
-                        if sid and op.get('station_ids') and sid not in op['station_ids']:abort(400,'Choose a station supported by this operation, or update the operation library first.')
+                        if kind=='production' and sid and op.get('station_ids') and sid not in op['station_ids']:
+                            abort(400,f"{op['name']}: choose a supported station or Automatic / planner chooses. Station choices can be updated in the operation library.")
                         return dict(key=key,station_id=sid)
                     keys=request.form.getlist('operation_key');sids=request.form.getlist('station_id')
                     if not 1<=len(keys)<=20 or len(keys)!=len(sids):abort(400,'Choose 1–20 ordered production operations.')
