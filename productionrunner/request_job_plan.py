@@ -51,8 +51,10 @@ def parse(form, previous=None):
         if form.get('outside_required')=='yes':
             if sum(step['outside'] for step in cleaned['steps'])>1:
                 abort(400,'Use one outside operation for this vendor plan.')
-            cleaned['steps']=[step for step in cleaned['steps'] if not step['outside']]
-            cleaned['steps'].append(vendor_operation(form))
+            if any(step['outside'] for step in cleaned['steps']):
+                cleaned['steps']=[vendor_operation(form) if step['outside'] else step for step in cleaned['steps']]
+            else:
+                cleaned['steps'].append(vendor_operation(form))
             if len(cleaned['steps'])>20:raise ValueError
         for stage in STAGES:
             value = plan.get(stage, {})
@@ -96,8 +98,6 @@ def validate(conn, tenant, rid):
     outside_steps = [s for s in plan['steps'] if s['outside']]
     if not plan['steps'] or len(outside_steps) != (1 if outside else 0):
         abort(409, 'Complete the Job Plan route, including exactly one outside step when outside processing is requested.')
-    if outside_steps and not plan['steps'][-1]['outside']:
-        abort(409, 'Outside processing must follow all internal production steps, before inbound inspection, packing and shipping.')
     for step in plan['steps'] + [plan[k] for k in STAGES]:
         if not step['criteria']:
             abort(409, 'Enter acceptance checks for every Job Plan step, inspection, packing and shipping.')
@@ -108,10 +108,6 @@ def validate(conn, tenant, rid):
             abort(409, 'Assign an active station to each internal Job Plan step and final stage.')
     if any(not s['name'] or not s['instructions'] for s in plan['steps']):
         abort(409, 'Name each Job Plan step and provide work instructions.')
-    from .materials import request_material
-    material = request_material(conn, tenant, rid)
-    if material and material['spec']['required_service'] and not plan['steps'][-1]['outside']:
-        abort(409, 'The material-required outside service must be the final production operation, before inspection and packing.')
     if plan['dxf_required'] and not conn.execute('SELECT 1 FROM intake_requests r JOIN part_revisions p ON p.tenant_id=r.tenant_id AND p.pn=r.pn AND p.revision=r.revision JOIN part_dxf d ON d.tenant_id=p.tenant_id AND d.part_revision_id=p.id WHERE r.tenant_id=? AND r.id=?', (tenant, rid)).fetchone():
         abort(409, 'Upload the required DXF before approving this Job Plan.')
     return plan

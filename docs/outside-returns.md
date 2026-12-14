@@ -16,6 +16,6 @@ Sending and receiving controls plus previous inspection evidence are under **Ven
 
 ## Plan the outside operation once
 
-In a new production request or part build template, selecting **Outside processing** automatically adds one named service operation after internal work and before the final stages. Choose the vendor/service and enter instructions and inbound checks once; the route step uses those details. Applying a finishing variant follows the same route. Changing the service updates the step, and clearing outside processing removes it from the draft.
+In a new production request or part build template, selecting **Outside processing** automatically adds one named service operation. It starts at the end of the production route; move it up or down to the required position. The chosen position is preserved when saving and loading the plan. Choose the vendor/service and enter instructions and inbound checks once; the route step uses those details. Applying a finishing variant follows the same route. Changing the service updates the step, and clearing outside processing removes it from the draft.
 
 The saved request also normalizes this operation on the server, so conversion cannot omit the vendor work from the JobRunner route. The operation owns the sending, receiving and return-inspection records. Full vendor instructions remain available when long text is represented by a concise reference in the route. Stock shipments still describe already-finished inventory and do not create this operation. Existing released jobs are not rewritten.

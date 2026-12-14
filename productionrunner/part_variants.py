@@ -88,8 +88,8 @@ def require_service(conn,tenant,tid):
     if not v['outside']:return
     # Finished shelf stock does not repeat manufacturing.
     if conn.execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action='stock_order_created'",(tenant,tid)).fetchone():return
-    outside=conn.execute('SELECT x.* FROM outside_steps x JOIN operations o ON o.tenant_id=x.tenant_id AND o.id=x.operation_id WHERE x.tenant_id=? AND x.ticket_id=? AND o.sequence=(SELECT MAX(sequence) FROM operations WHERE tenant_id=? AND ticket_id=?)',(tenant,tid,tenant,tid)).fetchone()
-    if not outside or any(outside[k]!=v['outside'][k] for k in ('vendor','service','instructions','inspection_requirements')):abort(409,'Keep this job’s approved variant finishing process as the final production step before inspection.')
+    options=conn.execute('SELECT * FROM outside_steps WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchall()
+    if not any(all(outside[k]==v['outside'][k] for k in ('vendor','service','instructions','inspection_requirements')) for outside in options):abort(409,'Keep this job’s approved variant finishing process in the production route.')
 
 
 def register(app,db,roles_required,now):

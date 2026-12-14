@@ -52,3 +52,26 @@ def test_sqlite_migration_preserves_history_and_immutability(app):
         with pytest.raises(sqlite3.IntegrityError):db.execute("UPDATE part_plan_templates SET reason='rewrite'")
     assert publish(app,c,rid,1).status_code==302
     assert rows(app,'SELECT source_request_id FROM part_plan_templates ORDER BY id DESC')[0][0] is None
+
+
+def test_template_can_defer_station_selection_but_job_cannot_release_unassigned(app):
+    from test_intake import receive,decision
+    c,plan=setup(app)
+    part=rows(app,'SELECT id FROM part_revisions')[0][0]
+    for step in plan['steps']+[plan[k] for k in ('inspection','packing','shipping')]:step['station_id']=0
+    path=f'/parts/{part}/build-template'
+    assert post(c,path,**payload(plan),template_version='0',confirm='yes').status_code==302
+    response=c.get(f'/parts/{part}/plan-template');assert response.status_code==200
+    assert response.json['template']['plan']['steps'][0]['station_id']==0
+    plan['template_id']=rows(app,'SELECT id FROM part_plan_templates')[0][0]
+    r=receive(c,**payload(plan));assert r.status_code==302
+    assert decision(app,c,r.location.split('/')[-1]).status_code==409
+
+
+def test_catalog_outside_operation_stays_in_middle(app):
+    c,plan=setup(app);part=rows(app,'SELECT id FROM part_revisions')[0][0]
+    plan['steps'].insert(1,dict(name='Bend',instructions='Bend',criteria='Angle',outside=True,station_id=0,first_piece=False))
+    fields=dict(outside_required='yes',outside_vendor='Bender',outside_service='Bend',outside_instructions='Bend to drawing',outside_inspection_requirements='Verify angle')
+    assert post(c,f'/parts/{part}/build-template',**payload(plan),**fields,template_version='0',confirm='yes').status_code==302
+    saved=json.loads(rows(app,'SELECT data FROM part_plan_templates')[0][0])
+    assert [s['name'] for s in saved['plan']['steps']]==['Cut','Bend','Drill']

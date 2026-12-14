@@ -75,9 +75,8 @@ def require_service(conn,tenant,tid):
     variant_service(conn,tenant,tid)
     m=ticket_material(conn,tenant,tid)
     if not m or not m['spec']['required_service']:return
-    last=conn.execute('SELECT id FROM operations WHERE tenant_id=? AND ticket_id=? ORDER BY sequence DESC LIMIT 1',(tenant,tid)).fetchone()
-    plan=conn.execute('SELECT service FROM outside_steps WHERE tenant_id=? AND ticket_id=? AND operation_id=?',(tenant,tid,last['id'] if last else None)).fetchone()
-    if not plan or plan['service'].strip().casefold()!=m['spec']['required_service'].casefold():abort(409,'Material requires outside '+m['spec']['required_service']+' as the final production step, before independent inspection and packing.')
+    plans=conn.execute('SELECT service FROM outside_steps WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchall()
+    if not any(plan['service'].strip().casefold()==m['spec']['required_service'].casefold() for plan in plans):abort(409,'Material requires outside '+m['spec']['required_service']+' in the production route.')
 
 
 def register_materials(app,db,roles_required):

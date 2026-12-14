@@ -22,9 +22,7 @@ def test_required_coating_and_immutable_job_snapshot(app):
     data=FIELDS|PLAN|dict(material_id=mid,outside_service='Clear coating',version=rv(app,rid),reason='Vendor added',planned_sheets='1.5',material_notes='Protect visible face')
     assert post(c,'/requests/'+rid+'/edit',**data).status_code==302
     assert decision(app,c,rid).status_code==302
-    assert create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='1').status_code==409
-    assert not rows(app,'SELECT * FROM tickets')
-    response=create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='2')
+    response=create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='1')
     assert response.status_code==302
     assert b'Protect visible face' in c.get(response.location).data
     assert b'14 ga Brass satin' in c.get(response.location+'/traveler').data

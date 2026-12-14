@@ -37,7 +37,7 @@ def availability(conn, tenant, template):
     content=template['content']
     plan=content['plan']
     for step in plan['steps']+[plan[k] for k in request_job_plan.STAGES]:
-        if not step.get('outside') and not conn.execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,step['station_id'])).fetchone():
+        if not step.get('outside') and step['station_id'] and not conn.execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,step['station_id'])).fetchone():
             return 'A template station is inactive. Review and publish an updated template.'
     material=content['material']
     if material:

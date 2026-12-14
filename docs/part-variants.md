@@ -9,7 +9,7 @@ codes or `XXX` replacement rules are hard-coded.
 
 A planner selects the shared PN/revision and then **Finish / variant** on the new
 production request. The shared build template supplies the internal route. The
-variant supplies its material and replaces the final outside-finishing stage;
+variant supplies its material and replaces the outside-finishing operation while preserving its position in the route;
 choosing a variant with no outside process removes that stage. Review the internal
 stations (especially when gauge or material changes), then enter order-specific
 vendor return date and PO. The first version supports the existing one-outside-step

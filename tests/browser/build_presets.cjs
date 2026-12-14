@@ -7,6 +7,7 @@ let plan=JSON.parse(await page.locator('#request-plan-json').inputValue());
 assert.deepEqual(plan.steps.map(s=>s.operation_template),['laser','deburr','countersink','bend']);
 assert.ok(plan.steps.every(s=>s.instructions&&s.criteria&&s.station_id));assert.ok(plan.dxf_required);
 await page.locator('#request-plan-dxf').uncheck(); // Fixture uses a PDF-only part.
+await page.locator('[data-field=station_id]').first().selectOption('');
 await page.locator('[name=confirm]').check();await page.getByRole('button',{name:'Approve & save build template'}).click();await page.waitForURL(/\/plan-templates$/);
 await page.goto(i.base+'/parts/'+i.part+'/build-template');
 page.once('dialog',d=>d.dismiss());await page.locator('#build-preset-choice').selectOption('flat');await page.locator('#build-preset-apply').click();assert.equal(JSON.parse(await page.locator('#request-plan-json').inputValue()).steps.length,4);

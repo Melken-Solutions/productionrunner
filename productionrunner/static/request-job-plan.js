@@ -45,13 +45,11 @@
     });
   }
   function sync() {
-    // Keep vendor work after internal production, including when adding a later step.
-    [...list.children].filter(row => row.querySelector('[data-field="outside"]').checked).forEach(row => { if (list.lastElementChild !== row) list.append(row); });
     const steps = [...list.children];
     steps.forEach((row, i) => {
       row.querySelector('[data-number]').textContent = i + 1;
-      row.querySelector('[data-action="up"]').disabled = i === 0 || row.querySelector('[data-field="outside"]').checked;
-      row.querySelector('[data-action="down"]').disabled = i === steps.length - 1 || steps[i + 1].querySelector('[data-field="outside"]').checked;
+      row.querySelector('[data-action="up"]').disabled = i === 0;
+      row.querySelector('[data-action="down"]').disabled = i === steps.length - 1;
     });
     addButton.disabled = steps.length >= 20;
     const plan = {steps: steps.map(read), dxf_required: document.getElementById('request-plan-dxf').checked};

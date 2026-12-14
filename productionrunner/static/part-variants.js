@@ -22,8 +22,9 @@
   field('material_id',v.material_id);
   const plan=JSON.parse(document.getElementById('request-plan-json').value||'{}'),external=form.elements.namedItem('outside_required');
   {
+   const outsideIndex=(plan.steps||[]).findIndex(s=>s.outside);
    plan.steps=(plan.steps||[]).filter(s=>!s.outside);
-   if(v.outside)plan.steps.push({name:v.outside.service,station_id:0,outside:true,instructions:v.outside.instructions,criteria:v.outside.inspection_requirements,first_piece:false});
+   if(v.outside)plan.steps.splice(outsideIndex<0?plan.steps.length:outsideIndex,0,{name:v.outside.service,station_id:0,outside:true,instructions:v.outside.instructions,criteria:v.outside.inspection_requirements,first_piece:false});
    root.dispatchEvent(new CustomEvent('loadtemplate',{detail:plan}));
    external.checked=Boolean(v.outside);
    ['vendor','service','instructions','inspection_requirements'].forEach(k=>field('outside_'+k,v.outside?.[k]));

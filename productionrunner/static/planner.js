@@ -13,8 +13,7 @@
   function renderReview() {
     const data = plan();
     const route = document.getElementById('planner-route'); route.replaceChildren();
-    const names = (data.steps || []).map(s => s.name || 'Name this step');
-    if (data.steps?.some(s => s.outside)) names.push('Inbound inspection');
+    const names = (data.steps || []).flatMap(s => s.outside ? [s.name || 'Outside processing','Inbound inspection'] : [s.name || 'Name this step']);
     names.push('Inspection','Packing','Shipping');
     names.forEach((name, i) => { if (i) route.append(node('b','→')); route.append(node('span',name)); });
     review.replaceChildren();
