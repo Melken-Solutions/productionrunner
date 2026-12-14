@@ -1,7 +1,7 @@
 {% extends 'admin_base.html' %}{% block admin_content %}
 <h1>Build plan presets</h1><p>Reusable starting routes for new part numbers. Choose operations in order; their current approved instructions and checks are copied when a planner applies the preset. Existing part templates and jobs do not change.</p>
 <section class="card"><h2>Preset library</h2>{% for p in presets %}<p><strong>{{ p.name }}</strong> · {{ p.steps|length }} production steps · {{ 'Active' if p.active else 'Inactive' }} <a href="{{ url_for('build_presets_admin',edit=p.id) }}">Edit{{ ' / restore' if not p.active else '' }}</a></p>{% if p.active %}<form method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="preset_id" value="{{ p.id }}"><input type="hidden" name="version" value="{{ p.version }}"><button name="action" value="retire" class="secondary">Retire {{ p.name }}</button></form>{% endif %}{% endfor %}</section>
-<form method="post" class="card stack" id="preset-editor">
+<form data-preserve-editor data-editor-identity="{{ g.tenant.id }}:{{ g.user.id }}" method="post" class="card stack" id="preset-editor">
 <h2>{{ 'Edit preset' if editing else 'Add preset' }}</h2>
 <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ editing.version if editing else 0 }}">{% if editing %}<input type="hidden" name="preset_id" value="{{ editing.id }}">{% endif %}
 <label>Preset name<input name="name" value="{{ editing.name if editing else '' }}" maxlength="120" required></label>
@@ -15,4 +15,4 @@
 <noscript>Enable JavaScript to edit the operation sequence.</noscript>
 <script type="application/json" id="preset-initial">{{ (editing.steps if editing else [])|tojson }}</script>
 </form><script src="{{ url_for('static',filename='build-presets-admin.js') }}" defer></script>
-{% endblock %}
+<script src="{{ url_for('static',filename='editor-save.js') }}" defer></script>{% endblock %}

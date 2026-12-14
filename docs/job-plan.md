@@ -80,3 +80,7 @@ New and edited requests use three stages: item, process, and review. Search filt
 ## Deferred template stations
 
 In Parts & drawings, build templates may use Automatic / planner chooses for internal operations and final stages. Presets resolve unique/default station suggestions when applied; ambiguous choices can remain blank in the saved part template. The planner must choose active organization stations before approving/releasing a production request. Explicit inactive or foreign stations remain invalid. Existing released travelers are not rewritten by template edits.
+
+## Recovering a rejected template save
+
+The Build Template and Build plan presets editors retain entered values on validation errors and display the reason above the form. Before saving, the editor checks that the account and organization are unchanged and refreshes its form token. A changed or expired sign-in requires signing in to the same account in another tab; no automatic POST retry occurs. Network failures are reported as unconfirmed saves: inspect the saved template before retrying. This recovery requires JavaScript and retains edits only in the open page, not permanent browser storage.
