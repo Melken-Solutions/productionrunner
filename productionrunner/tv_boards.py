@@ -155,9 +155,12 @@ def register_tv(app,db,roles_required,now):
             part_kinds={(p['pn'],p['revision']):p['value'] for p in catalog(db(),g.tenant['id']).values()}
             from .part_variants import jobs as variant_jobs
             variants=variant_jobs(db(),g.tenant['id'])
+            from .finish_profiles import display_default,needs_attention
+            default_finish=display_default(db(),g.tenant['id'])
             for row in rows:
                 row['part_type']=part_kinds.get((row['pn'],row['revision']))
                 row['variant']=variants.get(row['ticket_id'])
+                row['finish_attention']=needs_attention(row['variant'],default_finish)
             from .pack_groups import groups as pack_groups, status as pack_status
             together={}
             for group in pack_groups(db(),g.tenant['id']).values():

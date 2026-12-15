@@ -467,3 +467,21 @@ def test_shared_production_finish_default_and_vendor_step(app):
         assert saved['label']==v['label'] and saved['selection_kind']=='production_finish_profile'
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_nondefault_finish_is_prominent_on_tv_and_traveler(app):
+    from test_production_finishes import shared
+    from test_part_variants import selected
+    from test_intake import receive,decision,rv
+    from test_workflow import create_ticket
+    c,pid,mid,v,_=shared(app);sign_in(c,'planner')
+    rid=receive(c,material_id=str(mid),**selected(v)).location.split('/')[-1]
+    assert decision(app,c,rid).status_code==302
+    tid=create_ticket(c,request_id=rid,request_version=rv(app,rid)).location.split('/')[-1]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/finish_attention.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,tid=tid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

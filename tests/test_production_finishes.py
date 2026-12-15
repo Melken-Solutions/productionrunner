@@ -47,3 +47,23 @@ def test_shared_finish_cannot_bypass_part_specific_finish(app):
     assert post(c,'/admin/finish-profiles',**(fields|dict(profile_id=v['id'],version=str(v['version']),label='Black'))).status_code==302
     v=latest(app,'finish_profile_saved');sign_in(c,'planner')
     assert receive(c,material_id=str(mid),**selected(v)).status_code==400
+
+
+def test_finish_attention_uses_org_default_without_relabeling_job(app):
+    c,pid,mid,v,_=shared(app);sign_in(c,'planner')
+    rid=receive(c,material_id=str(mid),**selected(v)).location.split('/')[-1]
+    assert decision(app,c,rid).status_code==302
+    response=create_ticket(c,request_id=rid,request_version=rv(app,rid));assert response.status_code==302
+    tid=response.location.split('/')[-1]
+    assert b'finish-attention' in c.get(response.location).data
+    assert c.get('/tv/data').json['rows'][0]['finish_attention']
+    sign_in(c,'admin')
+    assert post(c,'/admin/finish-profiles/default',version='0',profile_id=v['id']).status_code==302
+    assert not c.get('/tv/data').json['rows'][0]['finish_attention']
+    assert b'finish-attention' not in c.get(response.location).data
+    assert b'Finish / variant: Shared blue' in c.get(response.location).data
+    assert post(c,'/admin/finish-profiles',label='Satin chrome',version='0',active='1',reason='Default finish').status_code==302
+    satin=latest(app,'finish_profile_saved');default=latest(app,'stock_default_finish_saved')
+    assert post(c,'/admin/finish-profiles/default',version=str(default['version']),profile_id=satin['id']).status_code==302
+    row=c.get('/tv/data').json['rows'][0]
+    assert row['finish_attention'] and row['variant']['label']=='Shared blue'

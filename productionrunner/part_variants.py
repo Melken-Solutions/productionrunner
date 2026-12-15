@@ -109,9 +109,13 @@ def register(app,db,roles_required,now):
         def choices():
             if not hasattr(g,'part_variants'):g.part_variants=list(catalog(db(),g.tenant['id']).values())
             return g.part_variants
+        def attention(value):
+            from .finish_profiles import display_default,needs_attention
+            if not hasattr(g,'finish_display_default'):g.finish_display_default=display_default(db(),g.tenant['id'])
+            return needs_attention(value,g.finish_display_default)
         from .production_finishes import catalog as production_choices
         from .finish_profiles import default_finish
-        return dict(production_finishes=lambda:production_choices(db(),g.tenant['id']),production_default_finish=lambda:default_finish(db(),g.tenant['id'])['profile_id'],part_variants=choices,request_variant=lambda rid:saved(db(),g.tenant['id'],rid),job_variant=job)
+        return dict(finish_needs_attention=attention,production_finishes=lambda:production_choices(db(),g.tenant['id']),production_default_finish=lambda:default_finish(db(),g.tenant['id'])['profile_id'],part_variants=choices,request_variant=lambda rid:saved(db(),g.tenant['id'],rid),job_variant=job)
 
     @app.post('/parts/<part_id>/stock-finishes')
     @roles_required('admin')

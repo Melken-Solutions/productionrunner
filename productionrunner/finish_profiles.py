@@ -16,6 +16,16 @@ def default_finish(conn,tenant):
     return dict(profile_id=json.loads(row['detail'])['profile_id'],version=row['id']) if row else dict(profile_id='',version=0)
 
 
+def display_default(conn,tenant):
+    profile=catalog(conn,tenant).get(default_finish(conn,tenant)['profile_id'])
+    return profile if profile and profile['active'] else None
+
+
+def needs_attention(value,default):
+    # Compare the saved finish text, not a mutable catalog label.
+    return bool(value and (not default or value['label'].strip().casefold()!=default['label'].strip().casefold()))
+
+
 def review_needed(variant,profiles):
     ident=variant.get('profile_id')
     if not ident:return False
