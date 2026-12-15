@@ -501,3 +501,17 @@ def test_parts_category_browser_bulk_move_and_filters(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_management_results_filters_refresh_and_tablet(app):
+    from test_lots import setup,accept
+    c,tid,units,ops=setup(app,total=100,size=50)
+    accept(app,c,units[0]['id'],ops)
+    sign_in(c,'admin')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/management_results.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
