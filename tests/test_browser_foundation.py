@@ -485,3 +485,18 @@ def test_nondefault_finish_is_prominent_on_tv_and_traveler(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_parts_category_browser_bulk_move_and_filters(app):
+    from test_part_categories import category
+    from test_parts import add_part
+    c=app.test_client();sign_in(c,'admin')
+    root=category(app,c,'Strikes');leaf=category(app,c,'Bent',root)
+    add_part(c,pn='STRIKE',revision='A');add_part(c,pn='STRIKE',revision='B')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/part_categories.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,category=leaf)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

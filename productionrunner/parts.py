@@ -34,6 +34,8 @@ def ticket_drawing(conn, tenant_id, ticket_id):
 
 
 def register_parts(app, db, roles_required, now, lock_ticket, event):
+    from . import part_categories
+    part_categories.register(app,db,roles_required,now)
     def kinds():
         from .part_classification import catalog
         if not hasattr(g,'part_types'):
@@ -124,7 +126,19 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
         selected=request.args.get('part_type','')
         if selected not in ('','standard','custom'):abort(400,'Choose Standard or Custom.')
         if selected:parts=[p for p in parts if kinds()[p['id']]['value']==selected]
-        return render_template('parts.html', parts=parts)
+        data=part_categories.state(db(),g.tenant['id']);g.part_categories=data;categories=part_categories.options(data)
+        selected_category=request.args.get('category','')
+        if selected_category not in ('','uncategorized') and selected_category not in {c['id'] for c in categories}:abort(400,'Choose a category from this organization.')
+        def inside(assigned,category):
+            while assigned:
+                if assigned==category:return True
+                assigned=data['categories'].get(assigned,{}).get('parent','')
+            return False
+        for category in categories:
+            category['count']=len({p['pn'] for p in parts if inside(data['assignments'].get(p['pn'],''),category['id'])})
+        total=len({p['pn'] for p in parts});uncategorized=len({p['pn'] for p in parts if not data['assignments'].get(p['pn'])})
+        if selected_category:parts=[p for p in parts if (not data['assignments'].get(p['pn']) if selected_category=='uncategorized' else inside(data['assignments'].get(p['pn'],''),selected_category))]
+        return render_template('parts.html', parts=parts,categories=categories,category_version=data['version'],category_total=total,uncategorized=uncategorized)
 
     @app.route('/parts/new', methods=['GET', 'POST'])
     @roles_required('planner', 'admin')
@@ -174,6 +188,8 @@ def register_parts(app, db, roles_required, now, lock_ticket, event):
                              (g.tenant['id'], part_id, g.user['id'], 'part_revision_added', now()))
                 from .part_classification import record
                 record(db(),g.tenant['id'],part_id,g.user['id'],part_type,now())
+                category=request.form.get('category','')
+                if category:part_categories.assign(db(),g.tenant['id'],g.user['id'],[pn],category,now())
                 if dxf_data is not None:
                     save_dxf(part_id, dxf_data, dxf_stored)
         except sqlite3.IntegrityError:
