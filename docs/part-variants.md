@@ -67,8 +67,17 @@ Admin defines reusable Finish profiles once. Ship from Stock offers active share
 
 Part-specific variants remain available for ERP item numbers and specifications. A shared profile with the same name or a profile linked to a part variant is not offered as a way around that variant, including when the variant needs review or is inactive. Admin can check **Restrict stock picking to this part’s configured variants** in Parts & drawings → Finishes & variants. A restricted part with no eligible variants cannot create a stock request.
 
-Shared stock finishes snapshot the label, profile version and part revision. They do not create a material requirement, manufacturing route or outside process. Existing stock travelers retain their chosen finish even if the library later changes; planner corrections are allowed only before picking. Manufacturing continues to use reviewed part-specific variants and build plans. This change does not alter existing production requirements or ERP inventory.
+Shared stock finishes snapshot the label, profile version and part revision. They do not create a material requirement, manufacturing route or outside process. Existing stock travelers retain their chosen finish even if the library later changes; planner corrections are allowed only before picking. Manufacturing uses the production finish selection described below and the reviewed build plan. This change does not alter existing production requirements or ERP inventory.
 
-### Default stock finish
+### Default finish
 
-Under Admin → Reusable finish profiles, choose **Default stock finish** and save. New stock lines preselect this finish when it is allowed for the selected part; planners can change or clear the selection where a finish is optional. Matching approved part-specific variants take precedence so their ERP numbers are retained. Restricted parts, inactive profiles, ambiguous matches and variants needing review never receive an unavailable default. Choose **No default** to turn this off. Changing the default does not revise profiles, existing jobs or manufacturing plans.
+Under Admin → Reusable finish profiles, choose **Default finish** and save. New production requests and stock lines preselect this finish when it is allowed for the selected part; planners can change or clear the selection where a finish is optional. Matching approved part-specific variants take precedence so their ERP numbers are retained. Restricted parts, inactive profiles, ambiguous matches and variants needing review never receive an unavailable default. Choose **No default** to turn this off. Changing the default does not revise profiles, existing jobs or manufacturing plans.
+
+
+## Shared finishes on new production requests
+
+In New production request → What are we making?, choose a catalog PN/revision, then **Finish for this job**. Active shared organization profiles are available without assigning them to every PN. The default finish is preselected on new requests only. A part-specific option with the same label or linked profile takes precedence; it cannot be bypassed through a generic option.
+
+Shared finishes leave material selection editable. Choose the approved material for this job; both material and finish versions are captured on save. Part-specific variants retain their fixed material and optional ERP item mapping. Selecting a finish applies its vendor/service, work instructions and return inspection checks to the route. Enter the order's vendor return date and PO and review station assignments before release. Profiles without outside work remove the finish operation, subject to material/release requirements.
+
+Draft and release validation reject changed, inactive, foreign-organization or conflicting profiles. Existing requests and released jobs keep their saved finish. The stock-only restriction remains limited to stock picking.

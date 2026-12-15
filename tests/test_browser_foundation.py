@@ -447,3 +447,23 @@ def test_hot_notice_dismissal_persists_and_auto_hides_without_acknowledging(app)
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_shared_production_finish_default_and_vendor_step(app):
+    from test_production_finishes import shared
+    from test_part_variants import setup
+    from test_workflow import rows
+    c,pid,mid,v,_=shared(app,True)
+    assert post(c,'/admin/finish-profiles/default',version='0',profile_id=v['id']).status_code==302
+    assert post(c,f'/parts/{pid}/variants',label='Mirror',material_id=str(mid),version='0',active='1',reason='Approved mirror').status_code==302
+    plain=json.loads(rows(app,"SELECT detail FROM auth_events WHERE action='part_variant_saved' ORDER BY id DESC")[0][0])['id']
+    sign_in(c,'planner')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/part_variants.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,pid=pid,material=mid,variant=v['id'],plain=plain,shared=True,label=v['label'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        saved=json.loads(rows(app,"SELECT detail FROM intake_events WHERE action='part_variant_selected' ORDER BY id DESC")[0][0])
+        assert saved['label']==v['label'] and saved['selection_kind']=='production_finish_profile'
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
