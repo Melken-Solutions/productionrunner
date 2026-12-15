@@ -19,6 +19,10 @@ def request_material(conn,tenant,rid):
 
 
 def ticket_material(conn,tenant,tid):
+    # Corrections append evidence rather than rewriting the original release snapshot.
+    amendment=conn.execute("SELECT detail FROM events WHERE tenant_id=? AND ticket_id=? AND action='job_material_amended' ORDER BY id DESC LIMIT 1",(tenant,tid)).fetchone()
+    if amendment:
+        return json.loads(amendment['detail'])['after']
     row=conn.execute('SELECT * FROM ticket_materials WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone()
     return dict(row,spec=json.loads(row['spec'])) if row else None
 
