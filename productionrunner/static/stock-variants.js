@@ -21,6 +21,9 @@
     const lines=[...container.children],multiple=lines.length>1;
     lines.forEach((line,i)=>{line.querySelector('legend').textContent='Part '+(i+1);line.querySelector('[data-remove-line]').hidden=!multiple;});
     destination.required=multiple;
+    const newAddress=document.getElementById('stock-new-destination');
+    newAddress.hidden=destination.value!=='new';
+    newAddress.querySelectorAll('input,textarea').forEach(el=>{el.required=!newAddress.hidden;el.disabled=newAddress.hidden;});
     const recipient=document.getElementById('stock-recipient');
     recipient.hidden=multiple||!!destination.value;
     recipient.querySelector('input').required=!recipient.hidden;
