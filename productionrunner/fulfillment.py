@@ -6,10 +6,26 @@ from .admin import epoch
 
 def progress(conn, tenant, ticket):
     totals = {r['kind']: r['qty'] for r in conn.execute('SELECT kind,SUM(quantity) AS qty FROM fulfillment_active_records WHERE tenant_id=? AND ticket_id=? GROUP BY kind', (tenant, ticket['id']))}
-    packed, departed = totals.get('pack', 0), totals.get('depart', 0)
     units = conn.execute('SELECT COUNT(*) AS total,SUM(CASE WHEN s.state=\'accepted\' AND COALESCE(l.scrapped,0)=0 THEN COALESCE(l.quantity,1) ELSE 0 END) AS accepted FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? AND s.ticket_id=?', (tenant, ticket['id'])).fetchone()
-    accepted = (units['accepted'] or 0) if units['total'] else (ticket['quantity'] if ticket['state'] == 'accepted' else 0)
     pending = conn.execute('SELECT COUNT(*) FROM fulfillment_checks c WHERE tenant_id=? AND ticket_id=? AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id)', (tenant, ticket['id'])).fetchone()[0]
+    return _progress(ticket, totals, units, pending)
+
+
+def progress_many(conn, tenant, tickets):
+    """Three tenant-scoped reads for a queue, without per-ticket round trips."""
+    tickets=list(tickets)
+    if not tickets:return {}
+    totals={}
+    for r in conn.execute('SELECT ticket_id,kind,SUM(quantity) AS qty FROM fulfillment_active_records WHERE tenant_id=? GROUP BY ticket_id,kind',(tenant,)):
+        totals.setdefault(r['ticket_id'],{})[r['kind']]=r['qty']
+    units={r['ticket_id']:r for r in conn.execute("SELECT s.ticket_id,COUNT(*) AS total,SUM(CASE WHEN s.state='accepted' AND COALESCE(l.scrapped,0)=0 THEN COALESCE(l.quantity,1) ELSE 0 END) AS accepted FROM active_serial_units s LEFT JOIN production_lots l ON l.tenant_id=s.tenant_id AND l.unit_id=s.id WHERE s.tenant_id=? GROUP BY s.ticket_id",(tenant,))}
+    pending={r['ticket_id']:r['total'] for r in conn.execute('SELECT ticket_id,COUNT(*) AS total FROM fulfillment_checks c WHERE tenant_id=? AND NOT EXISTS(SELECT 1 FROM fulfillment_check_results r WHERE r.tenant_id=c.tenant_id AND r.check_id=c.id) GROUP BY ticket_id',(tenant,))}
+    return {t['id']:_progress(t,totals.get(t['id'],{}),units.get(t['id'],dict(total=0,accepted=0)),pending.get(t['id'],0)) for t in tickets}
+
+
+def _progress(ticket, totals, units, pending):
+    packed, departed = totals.get('pack', 0), totals.get('depart', 0)
+    accepted = (units['accepted'] or 0) if units['total'] else (ticket['quantity'] if ticket['state'] == 'accepted' else 0)
     closed = departed == ticket['quantity']
     status = 'Departed / closed' if closed else ('Partially departed' if departed else ('Ready for dispatch' if packed == ticket['quantity'] and not pending else ('Packed / checkpoints pending' if packed == ticket['quantity'] else ('Packing' if packed else ('Awaiting packing' if accepted else 'Production pending')))))
     return dict(packed=packed, departed=departed, remaining=ticket['quantity']-departed, accepted=accepted, available=accepted-packed, waiting=packed-departed, serial=bool(units['total']), pending=pending, closed=closed, status=status)

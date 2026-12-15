@@ -2,20 +2,28 @@
 from collections import defaultdict
 from flask import abort,g,jsonify,render_template,request,redirect,url_for
 from .dispatch import released
-from .fulfillment import progress
+from .fulfillment import progress_many
 from .outside_processing import step as outside_step, status as outside_status
 
 
-def board_data(conn,tenant_id,station_id=None):
+def board_data(conn,tenant_id,station_id=None,*,stock_station=None):
     if station_id is not None:
         from .station_queue import travelers,board_rows
         rows=board_rows(travelers(conn,tenant_id,station_id))
         from .stock_orders import info as stock_info
-        for row in board_data(conn,tenant_id):
+        for row in board_data(conn,tenant_id,stock_station=station_id):
             stock=stock_info(conn,tenant_id,row['ticket_id'])
             if stock and stock.get('station_id')==station_id:rows.append(row)
         return rows
     tickets=conn.execute("SELECT t.*,p.priority AS hot_priority FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY p.priority IS NULL,p.priority,p.hot_since,CASE WHEN p.priority IS NOT NULL THEN t.id END,t.created_at DESC,t.id",(tenant_id,)).fetchall()
+    if stock_station is not None:
+        import json
+        stock_ids={r['ticket_id'] for r in conn.execute("SELECT ticket_id,detail FROM events WHERE tenant_id=? AND action='stock_order_created'",(tenant_id,)) if json.loads(r['detail']).get('station_id')==stock_station}
+        tickets=[t for t in tickets if t['id'] in stock_ids]
+        if not tickets:return []
+    deliveries=progress_many(conn,tenant_id,tickets)
+    tickets=[t for t in tickets if not deliveries[t['id']]['closed']]
+    if not tickets:return []
     from .production_calendar import ordered
     tickets=ordered(conn,tenant_id,tickets)
     from .production_calendar import assignments
@@ -35,7 +43,7 @@ def board_data(conn,tenant_id,station_id=None):
     for ticket in tickets:
         from .job_plan import current as current_plan, first_piece_passed
         plan=current_plan(conn,tenant_id,ticket['id'])
-        delivery=progress(conn,tenant_id,ticket)
+        delivery=deliveries[ticket['id']]
         if delivery['closed']:continue
         from .stock_orders import info as stock_info
         stock=stock_info(conn,tenant_id,ticket['id'])
@@ -163,9 +171,13 @@ def register_tv(app,db,roles_required,now):
             from .work_tracking import open_sessions
             sessions=open_sessions(db(),g.tenant['id']);job_quantities={};references={}
             progress_data=load(db(),g.tenant['id'],{r['ticket_id'] for r in rows})
-            for tid in {r['ticket_id'] for r in rows}:
-                t=db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],tid)).fetchone()
-                req=db().execute('SELECT required_date,source_reference,destination FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],tid)).fetchone()
+            visible={r['ticket_id'] for r in rows}
+            tickets={t['id']:t for t in db().execute('SELECT * FROM tickets WHERE tenant_id=?',(g.tenant['id'],)) if t['id'] in visible}
+            requests={r['ticket_id']:r for r in db().execute('SELECT ticket_id,required_date,source_reference,destination FROM intake_requests WHERE tenant_id=?',(g.tenant['id'],))}
+            deliveries=progress_many(db(),g.tenant['id'],tickets.values())
+            for tid in visible:
+                t=tickets[tid]
+                req=requests.get(tid)
                 references[tid]=dict(source_reference=req['source_reference'],destination=req['destination']) if req else dict(source_reference='',destination='')
                 if not references[tid]['source_reference']:
                     from .erp import job_details
@@ -174,7 +186,7 @@ def register_tv(app,db,roles_required,now):
                         values=erp_info.get('values',{})
                         references[tid]['source_reference']=' · '.join(label+': '+values[key] for key,label in [('sales_order','SO'),('production_order','Production order'),('customer_po','PO'),('support_reference','Source')] if values.get(key))
                 if req and req['required_date'] and req['required_date']<=today:summary['due']+=1
-                delivery=progress(db(),g.tenant['id'],t)
+                delivery=deliveries[tid]
                 job_quantities[tid]=quantities(db(),g.tenant['id'],t,delivery,progress_data[tid])
                 if delivery['available'] or delivery['waiting']:summary['shipping']+=1
             from .tv_outside import waiting

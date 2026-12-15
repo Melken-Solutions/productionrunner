@@ -53,3 +53,26 @@ def test_activity_settings_and_progress_flags(app):
     config=c.get('/tv/data').json['settings']
     assert config['layout']=='activity' and config['pin_hot'] and config['show_progress']
     page=c.get('/tv/board').data;assert b'id="pinned-job"' in page
+
+
+def test_bulk_delivery_progress_matches_ledger_with_three_queries(app):
+    from productionrunner.database import connect
+    from productionrunner.fulfillment import progress,progress_many
+    c,tid,units,ops=setup(app,total=100,size=50)
+    accept(app,c,units[0]['id'],ops);sign_in(c,'operator')
+    assert move(app,c,tid,units[0]['id'],'pack').status_code==302
+    assert move(app,c,tid,units[0]['id'],'depart').status_code==302
+    class CountReads:
+        def __init__(self,conn):self.conn=conn;self.count=0
+        def execute(self,*args):self.count+=1;return self.conn.execute(*args)
+    with connect(app.config['DATABASE']) as conn:
+        tickets=conn.execute('SELECT * FROM tickets WHERE tenant_id=?',(1,)).fetchall()
+        expected={t['id']:progress(conn,1,t) for t in tickets}
+        measured=CountReads(conn)
+        assert progress_many(measured,1,tickets)==expected
+        assert measured.count==3
+        # Empty queues make no reads; another tenant has no matching ledger data.
+        assert progress_many(measured,1,[])=={}
+        assert measured.count==3
+        foreign=progress_many(conn,2,tickets)
+        assert all(p['departed']==0 and p['packed']==0 for p in foreign.values())

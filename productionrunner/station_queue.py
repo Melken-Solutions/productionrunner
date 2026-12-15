@@ -1,7 +1,7 @@
 """One station/traveler projection shared by tablet queues and station TVs."""
 from collections import defaultdict
 from .dispatch import released
-from .fulfillment import progress
+from .fulfillment import progress_many
 from .job_plan import current as current_plan, first_piece_passed
 from .lots import pending_checks
 from .outside_processing import step as outside_step
@@ -30,9 +30,10 @@ def travelers(conn, tenant, station, ticket_id=None):
     sessions={(s['ticket_id'],s['unit_id'],s['operation_id']):s for s in open_sessions(conn,tenant)}
     from .production_calendar import assignments
     planned=assignments(conn,tenant)
+    deliveries=progress_many(conn,tenant,tickets)
     output=[]
     for ticket in tickets:
-        delivery=progress(conn,tenant,ticket)
+        delivery=deliveries[ticket['id']]
         if delivery['closed']:continue
         plan=current_plan(conn,tenant,ticket['id']);ops=operations[ticket['id']]
         live=released(conn,tenant,ticket['id']);shipment=target_for(conn,tenant,ticket)
