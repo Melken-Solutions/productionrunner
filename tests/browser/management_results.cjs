@@ -3,7 +3,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
 try{
 const ctx=await browser.newContext({viewport:{width:1440,height:1100}});await ctx.addCookies([{name:'session',value:i.cookie,url:i.base}]);const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto(i.base+'/management/results?period=year&tz=America/New_York');
-await page.getByRole('heading',{name:'Management results',exact:true}).waitFor();
+await page.getByRole('heading',{name:'Management overview',exact:true}).waitFor();
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 await page.screenshot({path:'/tmp/productionrunner-management-desktop.png',fullPage:true});
 await page.locator('#mr-evidence summary').click();

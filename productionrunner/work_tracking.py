@@ -278,7 +278,7 @@ def register_work_tracking(app,db,roles_required,now,event):
         return render_template('work_session.html',work=session,entries=entries,corrections=corrections,active=next((s for s in open_sessions(db(),g.tenant['id']) if s['id']==sid),None))
 
     @app.get('/admin/reports/work')
-    @roles_required('admin')
+    @roles_required('admin','management')
     def work_report():
         today=instant(clock()).date()
         try:

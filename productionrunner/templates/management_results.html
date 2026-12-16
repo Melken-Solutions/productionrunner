@@ -2,7 +2,7 @@
 {% block title %}Management results · ProductionRunner{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='management-results.css') }}">{% endblock %}
 {% block content %}
-<div class="mr-heading"><div><p class="mr-eyebrow">Organization performance</p><h1>Management results</h1><p>See what moved, what is still owed, and where to act.</p></div><div class="mr-refresh"><span id="mr-live" role="status">Loaded snapshot</span><button type="button" id="mr-refresh" class="secondary">Refresh now</button><label><input id="mr-auto" type="checkbox" checked> Update every minute</label></div></div>
+<div class="mr-heading"><div><p class="mr-eyebrow">Organization performance</p><h1>Management overview</h1><p>See what moved, what is still owed, and where to act.</p></div><div class="mr-refresh"><span id="mr-live" role="status">Loaded snapshot</span><button type="button" id="mr-refresh" class="secondary">Refresh now</button><label><input id="mr-auto" type="checkbox" checked> Update every minute</label></div></div>
 <form method="get" id="mr-filters" class="card mr-filters">
 <label>Period<select name="period" aria-label="Period">{% for key,label in periods.items() %}<option value="{{ key }}" {% if config.period==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <label>From (custom dates)<input type="date" name="from" value="{{ config.start }}" required></label><label>Through (custom dates)<input type="date" name="to" value="{{ config.through }}" required></label>

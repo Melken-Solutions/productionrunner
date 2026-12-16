@@ -173,8 +173,13 @@ def register(app,db,roles_required):
             data=build(db(),g.tenant['id'],config,moment)
         return config,data
 
+    @app.get('/management/reports')
+    @roles_required('admin','management')
+    def management_reports():
+        return render_template('management_reports.html')
+
     @app.get('/management/results')
-    @roles_required('admin')
+    @roles_required('admin','management')
     def management_results():
         config,data=report()
         if request.args.get('format')=='csv':
@@ -187,7 +192,7 @@ def register(app,db,roles_required):
         return render_template('management_results.html',config=config,data=data,periods=PERIODS,sources=SOURCES,kinds=KINDS,methods=METHODS),200,{'Cache-Control':'no-store'}
 
     @app.get('/management/results/data')
-    @roles_required('admin')
+    @roles_required('admin','management')
     def management_results_data():
         config,data=report()
         response=jsonify(html=render_template('management_results_content.html',config=config,data=data),generated_at=data['generated_at'],totals=data['totals'],current=data['current'])

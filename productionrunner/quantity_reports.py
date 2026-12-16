@@ -21,7 +21,7 @@ def records(conn,tenant,metric,start,end):
 
 def register(app,db,roles_required):
     @app.get('/admin/reports/quantity')
-    @roles_required('admin')
+    @roles_required('admin','management')
     def quantity_report():
         today=datetime.now(timezone.utc).date()
         try:

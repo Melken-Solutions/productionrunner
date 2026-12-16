@@ -5,7 +5,7 @@ from .intake import actor
 
 from .message_snippets import CATEGORIES, available, selected
 REPLIES=['Checking now','Please pause work and wait for guidance','Please review the updated drawing','Please contact me','Issue resolved at the station']
-ROLES=('operator','planner','admin')
+ROLES=('operator','planner','admin','management')
 
 
 def threads(conn,tenant,user,roles,station=None):
@@ -18,7 +18,7 @@ def threads(conn,tenant,user,roles,station=None):
     WHERE t.tenant_id=?"""
     args=[user,tenant]
     rows=conn.execute(sql+" ORDER BY CASE t.status WHEN 'new' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,latest DESC",args).fetchall()
-    if {'admin','planner'} & set(roles):return rows
+    if {'admin','planner','management'} & set(roles):return rows
     participant={r[0] for r in conn.execute('SELECT DISTINCT thread_id FROM job_messages WHERE tenant_id=? AND actor_id=?',(tenant,user))}
     jobs={r[0] for r in conn.execute('SELECT DISTINCT ticket_id FROM operation_assignments WHERE tenant_id=? AND station_id=?',(tenant,station))} if station else set()
     if station:
@@ -73,14 +73,14 @@ def register(app,db,roles_required,now):
         return jsonify(count=len(unread),latest=max((row['latest'] for row in unread),default=0))
 
     @app.route('/messages/new',methods=['GET','POST'])
-    @roles_required('planner','admin')
+    @roles_required('planner','admin','management')
     def new_floor_message():
         stations=db().execute('SELECT id,name FROM stations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall()
         jobs=db().execute("SELECT id,pn FROM tickets t WHERE tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY created_at DESC",(g.tenant['id'],)).fetchall()
         if request.method=='POST':
             sid=request.form.get('station','');tid=request.form.get('ticket_id','')
             with db():
-                db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'],('planner','admin'))
+                db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'],('planner','admin','management'))
                 if sid and not db().execute('SELECT 1 FROM stations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],sid)).fetchone():abort(400,'Choose an active station in your organization.')
                 if tid:ticket(tid)
                 if not sid and not tid:abort(400,'Choose a station or job to receive the message.')
