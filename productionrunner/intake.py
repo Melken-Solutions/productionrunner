@@ -158,8 +158,7 @@ def register_intake(app, db, roles_required, now):
             local_stock.save(db(),g.tenant['id'],g.user['id'],rid,local_stock.collect(db(),g.tenant['id'],request.form),now())
             start=production_calendar.validate_start(request.form.get('scheduled_start','').strip(),data['required_date'])
             production_calendar.save_request_start(db(),g.tenant['id'],g.user['id'],rid,start,now())
-            erp_data=erp.collect(request.form)
-            erp.path_for(erp.settings(db(),g.tenant['id']),erp_data,data['source'])
+            erp_data=erp.apply_source(erp.settings(db(),g.tenant['id']),erp.collect(request.form),data['source'])
             erp.save(db(),g.tenant['id'],g.user['id'],rid,erp_data,now())
             from .materials import select_material,save_request
             variant=part_variants.collect(db(),g.tenant['id'],data,request.form)
@@ -213,8 +212,7 @@ def register_intake(app, db, roles_required, now):
             previous_start=production_calendar.request_start(db(),g.tenant['id'],rid)
             start=production_calendar.validate_start(request.form.get('scheduled_start',previous_start).strip(),data['required_date'])
             previous_erp=erp.saved(db(),g.tenant['id'],rid)
-            erp_data=erp.collect(request.form,previous_erp)
-            erp.path_for(erp.settings(db(),g.tenant['id']),erp_data,data['source'])
+            erp_data=erp.apply_source(erp.settings(db(),g.tenant['id']),erp.collect(request.form,previous_erp),data['source'])
             previous_schedule=delivery_schedule.request_schedule(db(),g.tenant['id'],rid)
             schedule=delivery_schedule.parse(request.form,data['quantity'],data['required_date'],previous_schedule)
             before = {key: row[key] for key in EDIT_FIELDS}
