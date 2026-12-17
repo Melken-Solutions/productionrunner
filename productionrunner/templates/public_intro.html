@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProductionRunner · Keep production moving.</title>
+<meta name="description" content="Connect planners and the shop floor with job plans, drawings, production tracking, packing and shipping. Learn about ProductionRunner by Melken TechWork.">
+{% include 'browser_icons.html' %}
+{% if recognize_returning %}<script src="{{ url_for('static',filename='public-intro.js') }}"></script>{% endif %}
+<link rel="stylesheet" href="{{ url_for('static',filename='brand/product-brand.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='public-intro.css') }}">
+</head><body>
+<header class="intro-header"><a href="{{ url_for('product_intro') }}" aria-label="About ProductionRunner"><img src="{{ url_for('static',filename='brand/productionrunner-color.svg') }}" alt="ProductionRunner" width="920" height="140"></a><a class="sign-in" href="{{ url_for('login') }}">Sign in</a></header>
+<main>
+<section class="intro-hero"><p class="eyebrow">ProductionRunner by Melken TechWork</p><h1>Keep production moving.</h1><p class="lead">Know what’s moving. Know what’s next.</p><p class="description">Connect planning, shop-floor work, drawings, outside processing, packing and shipping—so everyone knows the next step.</p><div class="actions"><a class="button" href="https://melkentech.com/productionrunner#demo">Request a demo</a><a class="button secondary" href="https://melkentech.com/productionrunner">Features &amp; pricing</a></div><p class="existing">Already use ProductionRunner? <a href="{{ url_for('login') }}">Sign in to your workspace →</a></p></section>
+<section class="benefits" aria-label="How ProductionRunner helps"><article><span>01 / PLAN</span><h2>Get work ready.</h2><p>Reuse build plans, connect drawings and set clear priorities. Coordinate with the floor from wherever you work.</p></article><article><span>02 / PRODUCE</span><h2>Give the floor clarity.</h2><p>Tablet-friendly station views put the traveler, drawing and production controls within reach. TV boards show what’s next.</p></article><article><span>03 / DELIVER</span><h2>See the results.</h2><p>Follow partial runs, vendor work, stock fulfillment and shipments. See produced, shipped and outstanding quantities.</p></article></section>
+<p class="closing">Built for production, assembly and stock fulfillment. Works alongside your existing business systems.</p>
+</main><footer>© 2026 Melken TechWork · <a href="https://melkentech.com/productionrunner">Learn more</a> · <a href="{{ url_for('login') }}">Sign in</a></footer>
+</body></html>

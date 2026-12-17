@@ -23,8 +23,23 @@ def collect(form,previous=None):
     return result
 
 
+def default_path(config,source):
+    paths=[p for p in config['paths'] if p['active'] and p['source']==source]
+    selected=config.get('source_defaults',{}).get(source)
+    if selected:return next((p for p in paths if p['id']==selected),None)
+    return paths[0] if len(paths)==1 else None
+
+
+def apply_source(config,details,source):
+    if not details.get('path_id'):
+        chosen=default_path(config,source)
+        if chosen:details=dict(details,path_id=chosen['id'])
+    path_for(config,details,source)
+    return details
+
+
 def path_for(config,details,source):
-    path=next((p for p in config['paths'] if p['id']==details.get('path_id')),None)
+    path=next((p for p in config['paths'] if p['id']==details.get('path_id')),None) if details.get('path_id') else default_path(config,source)
     if details.get('path_id') and (not path or not path['active']):abort(409,'Select an active ERP request path.')
     if path and path['source']!=source:abort(400,'Request origin must match the selected ERP path.')
     return path
@@ -94,7 +109,7 @@ def register(app,db,roles_required,now,lock_ticket,event):
     from .intake import actor
     @app.context_processor
     def context():
-        return dict(erp_settings=lambda:settings(db(),g.tenant['id']),erp_request=lambda rid:saved(db(),g.tenant['id'],rid),erp_job=lambda tid:job_details(db(),g.tenant['id'],tid),erp_fields=FIELDS)
+        return dict(erp_settings=lambda:settings(db(),g.tenant['id']),erp_request=lambda rid:saved(db(),g.tenant['id'],rid),erp_job=lambda tid:job_details(db(),g.tenant['id'],tid),erp_fields=FIELDS,erp_source_default=lambda cfg,source:default_path(cfg,source))
 
     @app.route('/admin/erp',methods=['GET','POST'])
     @roles_required('admin')
@@ -110,6 +125,19 @@ def register(app,db,roles_required,now,lock_ticket,event):
                     name=request.form.get('erp_name','').strip();sources=request.form.getlist('required_sources')
                     if not 1<=len(name)<=80 or not set(sources)<=set(SOURCES):abort(400,'Enter an ERP name and valid origins.')
                     cfg.update(name=name,required_sources=sources)
+                elif request.form.get('action')=='source_defaults':
+                    defaults={}
+                    delivery=dict(cfg.get('delivery_defaults',{}))
+                    for source in SOURCES:
+                        kind=request.form.get('delivery_'+source,delivery.get(source,''))
+                        if kind not in {'','warehouse','customer'}:abort(400,'Choose planner decides, warehouse, or customer delivery.')
+                        delivery[source]=kind
+                        ident=request.form.get('default_'+source,'')
+                        if ident:
+                            if not any(p['id']==ident and p['active'] and p['source']==source for p in cfg['paths']):abort(400,'Choose an active workflow matching each source.')
+                            defaults[source]=ident
+                    cfg['source_defaults']=defaults
+                    cfg['delivery_defaults']=delivery
                 elif request.form.get('action')=='path':
                     ident=request.form.get('path_id') or secrets.token_hex(6)
                     old=next((p for p in cfg['paths'] if p['id']==ident),None)
@@ -122,6 +150,7 @@ def register(app,db,roles_required,now,lock_ticket,event):
                         if not 1<=len(value['label'])<=100 or value['required'] not in {'optional','approval','release'}:abort(400,'Each reference needs a label and requirement stage.')
                         p['fields'][key]=value
                     cfg['paths']=[p if x['id']==ident else x for x in cfg['paths']]+([] if old else [p])
+                    cfg['source_defaults']={source:value for source,value in cfg.get('source_defaults',{}).items() if value!=ident or p['active'] and p['source']==source}
                 else:abort(400,'Choose a settings action.')
                 cfg.pop('version',None)
                 db().execute("INSERT INTO auth_events(tenant_id,user_id,action,actor,detail,created_at) VALUES(?,?,'erp_settings_saved',?,?,?)",(g.tenant['id'],g.user['id'],'user:'+str(g.user['id']),json.dumps(dict(settings=cfg,reason=reason)),now()))

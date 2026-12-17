@@ -55,6 +55,13 @@ def register(app,db,roles_required,now):
                 if db().execute('SELECT 1 FROM part_revisions WHERE tenant_id=? AND pn=? AND revision=? AND id<>?',(g.tenant['id'],pn,rev,part_id)).fetchone():abort(409,'That PN/revision already exists.')
                 if db().execute('SELECT 1 FROM intake_requests WHERE tenant_id=? AND pn=? AND revision=? UNION ALL SELECT 1 FROM tickets WHERE tenant_id=? AND pn=? AND revision=?',(g.tenant['id'],pn,rev,g.tenant['id'],pn,rev)).fetchone():abort(409,'The target PN/revision is already referenced by work. Create a separate revision instead.')
                 db().execute('UPDATE part_revisions SET pn=?,revision=?,description=? WHERE tenant_id=? AND id=?',(pn,rev,description,g.tenant['id'],part_id))
+                if pn!=part['pn']:
+                    from .part_categories import state,assign
+                    category_data=state(db(),g.tenant['id'])
+                    if pn not in category_data['assignments'] and category_data['assignments'].get(part['pn']):
+                        assign(db(),g.tenant['id'],g.user['id'],[pn],category_data['assignments'][part['pn']],now(),category_data)
+                    if category_data['assignments'].get(part['pn']) and not db().execute('SELECT 1 FROM part_revisions WHERE tenant_id=? AND pn=?',(g.tenant['id'],part['pn'])).fetchone():
+                        assign(db(),g.tenant['id'],g.user['id'],[part['pn']],'',now(),category_data)
                 if 'drawing' in uploads:
                     data,s=uploads['drawing']
                     db().execute('UPDATE part_revisions SET drawing_pdf=?,drawing_url=NULL,sha256=?,object_key=?,object_size=? WHERE tenant_id=? AND id=?',(s[0],hashlib.sha256(data).hexdigest(),s[1],s[2],g.tenant['id'],part_id))

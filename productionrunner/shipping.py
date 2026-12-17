@@ -76,9 +76,13 @@ def register_shipping(app, db, roles_required, now, event):
             if return_ticket and not db().execute('SELECT 1 FROM tickets WHERE tenant_id=? AND id=?',(g.tenant['id'],return_ticket)).fetchone():abort(404)
             if request.form.get('action')=='destination':
                 name,address=text('name',120),text('address',1000)
+                kind=request.form.get('destination_kind','customer')
+                if kind not in {'warehouse','customer'}:abort(400,'Choose warehouse or customer destination.')
                 if db().execute('SELECT 1 FROM shipping_destinations WHERE tenant_id=? AND name=?',(g.tenant['id'],name)).fetchone():abort(409,'Destination name already exists.')
                 created_destination=db().execute('INSERT INTO shipping_destinations(tenant_id,name,address) VALUES(?,?,?)',(g.tenant['id'],name,address)).lastrowid
                 log('destination_created',dict(name=name,address=address,reason=why))
+                from .inventory import audit
+                audit(db(),g.tenant['id'],g.user['id'],'destination_type_saved',dict(destination_id=created_destination,kind=kind),now())
             elif request.form.get('action')=='rule':
                 source,purpose,method,owner=[request.form.get(k) for k in ('source','purpose','method','label_owner')]
                 if source not in SOURCES or purpose not in {'stock','order'} or method not in {'parcel','fedex','ltl'} or owner not in {'planner','packing','either'}:abort(400,'Choose valid shipping defaults.')
@@ -315,6 +319,8 @@ def register_shipping(app, db, roles_required, now, event):
                 elif ticket['state']!='accepted':abort(409,'Production must be accepted.')
                 from .lots import pending_checks
                 if pending_checks(db(),g.tenant['id'],tid,[u['id'] for u in units],'depart'):abort(409,'Complete business-system checkpoints for the selected lots before dispatch.')
+                from .inventory import guard_departure as guard_inventory_departure
+                guard_inventory_departure(db(),g.tenant['id'],tid,quantity)
                 serials=[u['serial'] for u in units]
                 rec=db().execute('INSERT INTO fulfillment_records(tenant_id,ticket_id,kind,quantity,destination,reference,method,notes,serials,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(g.tenant['id'],tid,'depart',quantity,load['destination_name']+' — '+load['destination_address'],load['reference'],'external',notes,json.dumps(serials),g.user['id'],now()))
                 db().execute('INSERT INTO shipping_departures(tenant_id,load_id,ticket_id,record_id) VALUES(?,?,?,?)',(g.tenant['id'],lid,tid,rec.lastrowid))

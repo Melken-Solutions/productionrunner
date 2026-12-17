@@ -1,5 +1,27 @@
 {% extends 'outside_base.html' %}{% block outside_content %}
-<h1>Returned parts awaiting inspection</h1>
+<h1>Outside returns</h1>
+{% set feedback=session.pop('outside_feedback',none) %}{% if feedback %}<p class="alert" role="status">{{ feedback }}</p>{% endif %}
+<h2>At vendor · {{ at_vendor|length }} shipments</h2>
+<p>Record parts here when they physically return. Partial returns leave the remaining quantity at the vendor.</p>
+{% for item in at_vendor %}
+<section class="card">
+<h3>{{ item.ticket.pn }} · {{ item.ticket.id }}</h3>
+<p><strong>{{ item.remaining }} pieces at {{ item.plan.vendor }}</strong> · {{ item.plan.service }} · Expected back {{ item.plan.due_date }}</p>
+<p>Shipment #{{ item.shipment.id }} · {{ item.shipment.received }} of {{ item.shipment.quantity }} returned · PO {{ item.shipment.purchase_order or 'Not recorded' }}</p>
+{% if 'operator' in g.roles or 'planner' in g.roles or 'admin' in g.roles %}
+<details><summary>Receive parts</summary>
+<form method="post" class="stack" action="{{ url_for('outside_action',ticket_id=item.ticket.id,operation_id=item.op.id,action='receive') }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ item.ticket.version }}">
+<input type="hidden" name="shipment_id" value="{{ item.shipment.id }}"><input type="hidden" name="return_to" value="outside_returns">
+{% if item.units %}<fieldset><legend>Returned travelers — uncheck any still at vendor</legend>{% for unit in item.units %}<label><input type="checkbox" name="return_serial" value="{{ unit.serial }}" checked style="width:24px;height:24px"> {{ unit.serial }}</label>{% endfor %}</fieldset>
+{% else %}<label>Quantity returned<input type="number" inputmode="numeric" name="quantity" value="{{ item.remaining }}" min="1" max="{{ item.remaining }}" required></label>{% endif %}
+<label>Receiving condition<select name="notes" required><option value="">Choose condition</option><option>Received with no visible damage; pending required checks</option><option>Visible damage</option><option>Vendor work concern</option><option>Quantity or identification discrepancy</option></select></label>
+<p>{{ 'Receiving does not approve the parts. Independent return inspection follows.' if quality_level(item.ticket.id)=='full' else 'Return QC is not required by this job. Receiving releases these parts to continue.' }}</p>
+<button>Record received</button></form></details>
+{% endif %}
+<a href="{{ url_for('outside_detail',ticket_id=item.ticket.id) }}">View job and vendor history</a>
+</section>{% else %}<p>No parts are currently at vendors.</p>{% endfor %}
+<h2>Returned parts awaiting inspection · {{ items|length }}</h2>
 <p>These parts are back from a vendor but still need acceptance before production can continue.</p>
 {% for item in items %}<section class="card"><h2>{{ item.ticket.pn }} · {{ item.ticket.id }}</h2><p>{{ item.receipt.quantity }} pieces · {{ item.plan.vendor }} · {{ item.plan.service }}</p><p>{{ 'On hold — needs reinspection' if item.receipt.inspection else 'Awaiting return inspection' }}</p>{% if 'inspector' not in g.roles %}<p>Inspector role required to approve.</p>{% elif item.blocker %}<p>{{ item.blocker }}</p>{% endif %}<a class="button" href="{{ url_for('outside_detail',ticket_id=item.ticket.id,_anchor='return-' ~ item.receipt.id) }}">Review returned parts</a></section>{% else %}<p>No returned parts are waiting for inspection.</p>{% endfor %}
 {% endblock %}

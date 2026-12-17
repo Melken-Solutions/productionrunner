@@ -27,7 +27,7 @@ def policy_criteria(cfg):
     return text
 
 
-def assessment(conn,tenant,tid,user,unit=None):
+def assessment(conn,tenant,tid,user,unit=None,*,rework=False):
     from .work_tracking import contributed
     from .job_plan import current
     p=current(conn,tenant,tid);cfg=p['data'].get('inspection',{}) if p else {}
@@ -40,6 +40,8 @@ def assessment(conn,tenant,tid,user,unit=None):
     own=bool(original or repair or contributed(conn,tenant,tid,unit,user) or any(person['id']==user for person in contributors(conn,tenant,tid,unit)))
     for case in conn.execute('SELECT criteria FROM rework_cases WHERE tenant_id=? AND ticket_id=? AND unit_id IS ?',(tenant,tid,unit)):
         strict = strict or bool(re.search(r'\bindependent\b|different inspector',case['criteria'],re.I))
+    from .quality_levels import level
+    if not rework and level(conn,tenant,tid)=='standard':strict=measured=False
     selected=policy(conn,tenant)
     return dict(**selected,legacy_default_policy=legacy_default(cfg),self_inspection=own,allowed=not own or (selected['mode']=='small_shop' and not strict),independent_required=strict,measurements_required=measured,requirement_version=requirement['id'] if requirement else 0,plan_id=p['id'] if p else 0)
 
@@ -86,6 +88,8 @@ def touch_evidence(conn,tenant,tid):
 def contributors(conn,tenant,tid,unit=None):
     from .lots import ancestors
     ids={unit,*ancestors(conn,tenant,unit)} if unit else {r['unit_id'] for r in conn.execute('SELECT unit_id FROM lot_batch_sources WHERE tenant_id=? AND ticket_id=?',(tenant,tid))}
+    from .partial_fulfillment import converted
+    if unit and converted(conn,tenant,tid):ids.add(None)
     actors=set()
     for row in conn.execute('SELECT unit_id,actor_id FROM unit_completions WHERE tenant_id=? AND ticket_id=?',(tenant,tid)):
         if row['unit_id'] in ids:actors.add(row['actor_id'])
@@ -99,11 +103,26 @@ def contributors(conn,tenant,tid,unit=None):
     return [dict(r) for r in conn.execute('SELECT u.id,u.username FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.tenant_id=?',(tenant,)) if r['id'] in actors]
 
 
-def authorize(conn,tenant,tid,user,stamp,unit=None):
+def authorize(conn,tenant,tid,user,stamp,unit=None,*,rework=False):
     from .intake import actor
     actor(conn,tenant,user,('inspector',))
-    state=assessment(conn,tenant,tid,user,unit)
+    state=assessment(conn,tenant,tid,user,unit,rework=rework)
     if not state['allowed']:abort(403,'This job requires an inspector who did not perform its production or repair work.')
+    from .quality_levels import level
+    qc='full' if rework else level(conn,tenant,tid)
+    if qc=='none':abort(409,'This job does not require inspection.')
+    if qc=='standard':
+        result=request.form.get('result')
+        if result not in {'pass','fail'}:abort(400,'Choose Pass or Hold.')
+        failure=request.form.get('failure_reason','')
+        if result=='fail' and failure not in FAILURE_REASONS:abort(400,'Choose a hold reason.')
+        from .lots import quantity
+        amount=quantity(conn,tenant,unit) if unit else conn.execute('SELECT quantity FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()[0]
+        if request.form.get('inspected_quantity')!=str(amount):abort(400,'Traveler quantity changed. Reload.')
+        evidence=json.dumps(dict(level=qc,result=result,quantity=amount,failure_reason=failure if result=='fail' else '',self_inspection=state['self_inspection']))
+        entry=conn.execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(tenant,tid,user,'inspection_accountability_recorded',evidence,stamp))
+        if unit:conn.execute('INSERT INTO unit_event_links VALUES(?,?,?,?)',(tenant,tid,unit,entry.lastrowid))
+        return evidence
     if state['self_inspection'] and request.form.get('self_inspection_confirm')!='yes':abort(400,'Confirm that this will be recorded as self-inspection.')
     touch=request.form.get('touch_inspection')=='yes'
     if touch:

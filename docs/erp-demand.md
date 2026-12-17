@@ -35,3 +35,13 @@ Possible duplicate production-order references within the organization are warne
 ## Boundaries
 
 No automated ERP connection or SAP status lookup is performed. The planner's recorded verification is the evidence. The ERP settings do not change ordered quantities, manufacture extra units, record scrap, or infer yield. Station-level actual production, overproduction, scrap and rework accounting is a separate upcoming change and must be implemented before those quantities can be exported as ERP confirmation facts.
+
+## Source-first planning
+
+Organization Admin → ERP & demand settings → “When the request source is…” maps each source to its default workflow. If a source has exactly one active workflow, it is selected automatically. Multiple workflows without a default require an explicit choice; the system never guesses between them. Defaults must refer to active workflows belonging to that source and organization.
+
+On New production request, choose the visible Request source once. Required references appear first; optional references and workflow exceptions stay collapsed. The automatically added clearance checks and confirmation checkpoint can be reviewed under “Steps added automatically.” Source changes refresh the workflow while preserving entered reference values for review. Drafts may remain incomplete, but required references and clear-to-build checks remain enforced at approval/release.
+
+Server-side request creation, editing and repeat-job preparation resolve the same defaults. Choosing a source does not fabricate ERP verification, mark a job HOT, change its delivery destination, or post to an ERP. Released jobs retain their snapshotted requirements.
+
+Request source suggests the delivery type configured by that organization under “When the request source is…”. Each source can default to Warehouse, Customer / other recipient, or Planner chooses. Unconfigured sources use Planner chooses. The planner can override that suggestion for exceptions. Warehouse/customer classification is configured in Shipping setup; it does not change released job destinations.

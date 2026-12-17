@@ -60,3 +60,27 @@ def test_retired_and_unavailable_operations_are_not_applied(app):
     assert presets['strike']['unavailable']
     data=fields(plan['packing']['station_id'])|dict(operation_key=['countersink'],station_id=[''])
     assert post(c,'/admin/build-presets',**data).status_code==400
+
+
+def test_final_inspection_can_share_packing_with_automatic_production(app):
+    c,plan=setup(app);sign_in(c,'admin')
+    for name in ('Laser 2','Timesaver','Inspection','Bending'):
+        assert post(c,'/admin/stations',name=name,reason='Preset stations').status_code==302
+    packing=plan['packing']['station_id']
+    data=fields(packing)|dict(name='Wrap Plates',operation_key=['laser','deburr','bend','countersink','assembly'],station_id=['']*5)
+    assert post(c,'/admin/build-presets',**data).status_code==302
+    with connect(app.config['DATABASE']) as conn:
+        preset=next(p for p in resolved(conn,1) if p['name']=='Wrap Plates')
+    assert preset['plan']['inspection']['station_id']==packing
+    assert preset['plan']['steps'][0]['station_id']==0  # Two lasers: planner chooses.
+    assert [s['operation_template'] for s in preset['plan']['steps']]==data['operation_key']
+    pid=rows(app,'SELECT id FROM part_revisions')[0][0]
+    sign_in(c,'planner');preset['plan']['dxf_required']=False
+    assert post(c,f'/parts/{pid}/build-template',**payload(preset['plan']),template_version='0',confirm='yes').status_code==302
+    saved=json.loads(rows(app,'SELECT data FROM part_plan_templates')[0][0])
+    assert saved['plan']['inspection']['station_id']==packing
+    sign_in(c,'admin')
+    invalid=data|dict(name='Invalid production station',station_id=[str(packing)]+['']*4)
+    response=post(c,'/admin/build-presets',**invalid)
+    assert response.status_code==400 and b'Laser cut: choose a supported station' in response.data
+    assert post(c,'/admin/build-presets',**(data|dict(name='Invalid inspection',inspection_station='999999'))).status_code==400

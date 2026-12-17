@@ -181,10 +181,14 @@ def register(app,db,roles_required,now,lock_ticket,event):
             if db().execute('SELECT 1 FROM fulfillment_unit_entries WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchone():abort(409,'Packed or dispatched lots cannot be changed here.')
             if db().execute('SELECT 1 FROM rework_cases WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchone():abort(409,'This lot has a rework case; complete its controlled disposition first.')
             action=request.form.get('action')
+            from .inventory import stored_units
+            if unit_id in stored_units(db(),g.tenant['id']):abort(409,'This production has been released to shelf stock. Use Inventory adjustments for stock corrections; preserve its production history.')
             detail=dict(lot=unit['serial'],quantity=lot['quantity'],reason=why)
             if action in ('split','scrap'):
                 if any(unit_id in json.loads(r['unit_ids']) for r in db().execute('SELECT unit_ids FROM outside_moves WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],unit['ticket_id']))):abort(409,'A lot with vendor custody history cannot be split or scrapped here. Keep its receiving records intact.')
-                if action=='split' and db().execute('SELECT 1 FROM unit_inspections WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchone():abort(409,'Inspected lots retain their identity. Use the controlled rework process.')
+                inspection=db().execute('SELECT * FROM unit_inspections WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchone()
+                from .partial_fulfillment import enabled as partials
+                if action=='split' and inspection and not (partials(db(),g.tenant['id'],unit['ticket_id']) and unit['state']=='accepted' and inspection['result']=='pass'):abort(409,'Enable partial fulfillment before splitting an accepted lot. Held inspections require controlled rework.')
             if action=='split':
                 try:amount=int(request.form.get('quantity',''))
                 except ValueError:abort(400,'Enter a whole split quantity.')
@@ -194,6 +198,9 @@ def register(app,db,roles_required,now,lock_ticket,event):
                 db().execute('UPDATE serial_units SET state=? WHERE tenant_id=? AND id=?',(unit['state'],g.tenant['id'],child))
                 for c in db().execute('SELECT * FROM unit_completions WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchall():
                     db().execute('INSERT INTO unit_completions VALUES(?,?,?,?,?,?)',(g.tenant['id'],unit['ticket_id'],child,c['operation_id'],c['actor_id'],c['completed_at']))
+                if inspection:
+                    db().execute('INSERT INTO unit_inspections VALUES(?,?,?,?,?,?,?)',(g.tenant['id'],unit['ticket_id'],child,inspection['inspector_id'],inspection['result'],inspection['notes'],inspection['created_at']))
+                    detail['inherited_inspection']=dict(inspection)
                 detail.update(child=child,split_quantity=amount,remaining=lot['quantity']-amount)
             elif action=='hold':
                 if unit['state'] in ('accepted','held'):abort(409,'Only active production can be placed on this hold.')
@@ -212,4 +219,5 @@ def register(app,db,roles_required,now,lock_ticket,event):
             from .serials import update_unit_state
             state=db().execute('SELECT state FROM active_serial_units WHERE id=? AND tenant_id=?',(unit_id,g.tenant['id'])).fetchone()[0]
             update_unit_state(db(),unit,state)
+        if request.form.get('return_to')=='packing':return redirect(url_for('packing_work',ticket_id=unit['ticket_id']))
         return redirect(url_for('lot_dashboard',ticket_id=unit['ticket_id']))

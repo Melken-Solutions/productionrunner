@@ -8,7 +8,7 @@ import click
 from werkzeug.security import generate_password_hash
 
 
-ROLES = {'planner', 'operator', 'inspector', 'admin', 'viewer', 'display'}
+ROLES = {'planner', 'operator', 'inspector', 'admin', 'viewer', 'display', 'management'}
 
 
 def validate_roles(value):

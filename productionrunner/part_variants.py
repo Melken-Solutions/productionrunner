@@ -35,6 +35,10 @@ def collect(conn,tenant,data,form,previous=None):
     part=matching_part(conn,tenant,data['pn'],data['revision'])
     ident=form.get('variant_id',previous['id'] if previous else '')
     if not ident:return None
+    if ident.startswith('FIN-'):
+        if not part:abort(400,'Choose a catalog part and drawing revision before selecting a finish.')
+        from .production_finishes import collect as shared_collect
+        return shared_collect(conn,tenant,part,form,previous)
     v=catalog(conn,tenant).get(ident)
     if not v or not v['active'] or not part or v['part_id']!=part['id']:abort(400,'Choose an active variant for this part and drawing revision.')
     version=form.get('variant_version',str(previous['version']) if previous else '')
@@ -64,7 +68,11 @@ def validate(conn,tenant,rid):
         if choices:abort(409,'Choose a finish / variant for this part before approval.')
         return
     live=catalog(conn,tenant).get(v['id'])
-    if not part or v['part_id']!=part['id'] or not live or not live['active'] or live['version']!=v['version']:abort(409,'The selected variant changed or no longer matches. Edit this request and select it again.')
+    if not part or v['part_id']!=part['id']:abort(409,'The selected finish no longer matches this part.')
+    if v.get('selection_kind')=='production_finish_profile':
+        from .production_finishes import validate as shared_validate
+        shared_validate(conn,tenant,part,v)
+    elif not live or not live['active'] or live['version']!=v['version']:abort(409,'The selected variant changed or no longer matches. Edit this request and select it again.')
     from .finish_profiles import require_current
     require_current(conn,tenant,v)
     material_valid(conn,tenant,v)
@@ -88,8 +96,8 @@ def require_service(conn,tenant,tid):
     if not v['outside']:return
     # Finished shelf stock does not repeat manufacturing.
     if conn.execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action='stock_order_created'",(tenant,tid)).fetchone():return
-    outside=conn.execute('SELECT x.* FROM outside_steps x JOIN operations o ON o.tenant_id=x.tenant_id AND o.id=x.operation_id WHERE x.tenant_id=? AND x.ticket_id=? AND o.sequence=(SELECT MAX(sequence) FROM operations WHERE tenant_id=? AND ticket_id=?)',(tenant,tid,tenant,tid)).fetchone()
-    if not outside or any(outside[k]!=v['outside'][k] for k in ('vendor','service','instructions','inspection_requirements')):abort(409,'Keep this job’s approved variant finishing process as the final production step before inspection.')
+    options=conn.execute('SELECT * FROM outside_steps WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchall()
+    if not any(all(outside[k]==v['outside'][k] for k in ('vendor','service','instructions','inspection_requirements')) for outside in options):abort(409,'Keep this job’s approved variant finishing process in the production route.')
 
 
 def register(app,db,roles_required,now):
@@ -101,7 +109,13 @@ def register(app,db,roles_required,now):
         def choices():
             if not hasattr(g,'part_variants'):g.part_variants=list(catalog(db(),g.tenant['id']).values())
             return g.part_variants
-        return dict(part_variants=choices,request_variant=lambda rid:saved(db(),g.tenant['id'],rid),job_variant=job)
+        def attention(value):
+            from .finish_profiles import display_default,needs_attention
+            if not hasattr(g,'finish_display_default'):g.finish_display_default=display_default(db(),g.tenant['id'])
+            return needs_attention(value,g.finish_display_default)
+        from .production_finishes import catalog as production_choices
+        from .finish_profiles import default_finish
+        return dict(finish_needs_attention=attention,production_finishes=lambda:production_choices(db(),g.tenant['id']),production_default_finish=lambda:default_finish(db(),g.tenant['id'])['profile_id'],part_variants=choices,request_variant=lambda rid:saved(db(),g.tenant['id'],rid),job_variant=job)
 
     @app.post('/parts/<part_id>/stock-finishes')
     @roles_required('admin')

@@ -14,6 +14,10 @@ SCOPE=json.loads(Path(__file__).with_name('job_deletion_scope.json').read_text()
 def impact(conn,tenant,ticket):
     counts={table:conn.execute('SELECT COUNT(*) FROM '+table+' WHERE '+where,(tenant,ticket['id'])).fetchone()[0] for table,where in SCOPE.items()}
     blocked=[]
+    from .inventory import config,snapshot
+    if config(conn,tenant):
+        job=snapshot(conn,tenant)['jobs'].get(ticket['id'])
+        if job and (job['produced'] or job['shipped'] or job['released']):blocked.append('This job supports the inventory ledger. Preserve its production and shipment history.')
     from .pack_groups import groups
     if any(any(m['ticket_id']==ticket['id'] for m in group['members']) for group in groups(conn,tenant).values()) or conn.execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action IN ('pack_together_created','pack_together_updated')",(tenant,ticket['id'])).fetchone():
         blocked.append('This job belongs to a pack-together audit record. Keep its linked shipping history.')

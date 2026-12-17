@@ -7,7 +7,22 @@ let plan=JSON.parse(await page.locator('#request-plan-json').inputValue());
 assert.deepEqual(plan.steps.map(s=>s.operation_template),['laser','deburr','countersink','bend']);
 assert.ok(plan.steps.every(s=>s.instructions&&s.criteria&&s.station_id));assert.ok(plan.dxf_required);
 await page.locator('#request-plan-dxf').uncheck(); // Fixture uses a PDF-only part.
-await page.locator('[name=confirm]').check();await page.getByRole('button',{name:'Approve & save build template'}).click();await page.waitForURL(/\/plan-templates$/);
+await page.locator('[data-field=station_id]').first().selectOption('');
+await page.locator('[name=confirm]').check();
+let reject=true;
+await page.route('**/parts/*/build-template',route=>{if(route.request().method()==='POST'&&reject){reject=false;return route.fulfill({status:400,contentType:'text/html',body:'<p role="alert">Choose an active material.</p>'});}return route.continue();});
+await page.getByRole('button',{name:'Approve & save build template'}).click();
+await page.getByText('Not saved. Choose an active material. Your entries are still on this page.',{exact:true}).waitFor();
+assert.equal(JSON.parse(await page.locator('#request-plan-json').inputValue()).steps.length,4);
+assert.ok(await page.locator('[name=confirm]').isChecked());
+const identity=await page.locator('form[data-preserve-editor]').getAttribute('data-editor-identity');
+await page.locator('form[data-preserve-editor]').evaluate(el=>el.dataset.editorIdentity='different-account');
+await page.getByRole('button',{name:'Approve & save build template'}).click();
+await page.getByText('Not saved. Sign-in changed or expired. Sign in to the same account in another tab, then try again. Your entries are still here.',{exact:true}).waitFor();
+await page.locator('form[data-preserve-editor]').evaluate((el,id)=>el.dataset.editorIdentity=id,identity);
+// Stale tokens are refreshed only within the same authenticated identity.
+await page.locator('form[data-preserve-editor] [name=csrf]').evaluate(el=>el.value='stale-token');
+await page.getByRole('button',{name:'Approve & save build template'}).click();await page.waitForURL(/\/plan-templates$/);
 await page.goto(i.base+'/parts/'+i.part+'/build-template');
 page.once('dialog',d=>d.dismiss());await page.locator('#build-preset-choice').selectOption('flat');await page.locator('#build-preset-apply').click();assert.equal(JSON.parse(await page.locator('#request-plan-json').inputValue()).steps.length,4);
 await page.goto(i.base+'/admin/build-presets?edit=flat');
@@ -15,6 +30,8 @@ assert.equal(await page.locator('#preset-steps [name=operation_key]').count(),2)
 await page.locator('#preset-add').click();await page.locator('#preset-steps [name=operation_key]').last().selectOption('countersink');
 await page.locator('#preset-steps [data-action=up]').last().click();
 assert.deepEqual(await page.locator('#preset-steps [name=operation_key]').evaluateAll(es=>es.map(e=>e.value)),['laser','countersink','deburr']);
+await page.getByText('Inspection, packing and shipping defaults',{exact:true}).click();
+await page.locator('[name=inspection_station]').selectOption({label:'Packing'});
 await page.getByRole('button',{name:'Save preset',exact:true}).click();await page.waitForURL(i.base+'/admin/build-presets');
 assert.deepEqual(errors,[]);
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

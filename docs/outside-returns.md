@@ -1,6 +1,6 @@
 # Return inspection and continuing vendor work
 
-Open **Outside returns** from the main navigation, the shop-floor More menu, or the admin view switcher. This list shows physical receipts that are awaiting return inspection or on hold. Planner/admin Today also shows received quantities needing approval; it no longer only highlights shipments still at the vendor.
+Open **Outside returns** from the main navigation, the shop-floor More menu, or the admin view switcher. The At vendor section shows every outstanding shipment, sorted by expected return date, with job, vendor, PO and remaining quantity. Expand Receive parts, confirm the returned quantity (or select serial/lot travelers), choose the receiving condition and record the return. Partial receipts leave the remainder visible. The second section shows physical receipts awaiting return inspection or on hold. Receipt actions require planner, admin or operator access. Planner/admin Today also shows received quantities needing approval; it no longer only highlights shipments still at the vendor.
 
 Returned parts also appear in an **Outside returns** section at the job’s configured **Packing station**, including its Today view and station TV board. This uses the station assigned in the job plan, regardless of its name. Pending and held receipt quantities remain visible until accepted; they are not counted as packed or ready for packing.
 
@@ -16,6 +16,6 @@ Sending and receiving controls plus previous inspection evidence are under **Ven
 
 ## Plan the outside operation once
 
-In a new production request or part build template, selecting **Outside processing** automatically adds one named service operation after internal work and before the final stages. Choose the vendor/service and enter instructions and inbound checks once; the route step uses those details. Applying a finishing variant follows the same route. Changing the service updates the step, and clearing outside processing removes it from the draft.
+In a new production request or part build template, selecting **Outside processing** automatically adds one named service operation. It starts at the end of the production route; move it up or down to the required position. The chosen position is preserved when saving and loading the plan. Choose the vendor/service and enter instructions and inbound checks once; the route step uses those details. Applying a finishing variant follows the same route. Changing the service updates the step, and clearing outside processing removes it from the draft.
 
 The saved request also normalizes this operation on the server, so conversion cannot omit the vendor work from the JobRunner route. The operation owns the sending, receiving and return-inspection records. Full vendor instructions remain available when long text is represented by a concise reference in the route. Stock shipments still describe already-finished inventory and do not create this operation. Existing released jobs are not rewritten.

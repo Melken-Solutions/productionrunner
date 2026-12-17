@@ -1,0 +1,10 @@
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+(async()=>{const i=JSON.parse(require('fs').readFileSync(0,'utf8'));const browser=await chromium.launch({executablePath:process.env.PR_BROWSER_EXECUTABLE});try{
+const ctx=await browser.newContext({viewport:{width:768,height:1024}});await ctx.addCookies([{name:'session',value:i.planner,url:i.base}]);let page=await ctx.newPage();
+await page.goto(i.base+'/tickets/'+i.tid+'/delivery');
+const form=page.locator('#shipment-plan form');
+await form.locator('[name=shipment_quantity]').fill('30');await form.locator('[name=shipment_date]').fill('2030-01-01');await form.getByRole('button',{name:'Add another shipment'}).click();await form.locator('[name=shipment_quantity]').nth(1).fill('70');await form.locator('[name=shipment_date]').nth(1).fill('2030-01-02');await form.getByRole('button',{name:'Save delivery plan',exact:true}).click();await page.getByText('Edit remaining delivery schedule',{exact:true}).waitFor();
+await ctx.close();const floor=await browser.newContext({viewport:{width:768,height:1024}});await floor.addCookies([{name:'session',value:i.operator,url:i.base}]);page=await floor.newPage();await page.goto(i.base+'/packing/'+i.tid);await page.getByText('Pack fewer pieces from an accepted traveler',{exact:true}).click();await page.locator('input[name=quantity]').fill('30');const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/action'));await page.getByRole('button',{name:'Prepare smaller shipment',exact:true}).click();const saved=await response;assert.equal(saved.status(),302,saved.status()===302?'':await saved.text());
+await page.getByText('LOT-002 · 30 pieces',{exact:true}).waitFor();assert.ok((await page.locator('body').textContent()).includes('LOT-001 · 70 pieces'));assert.equal(new URL(page.url()).pathname,'/packing/'+i.tid);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+await page.screenshot({path:'/tmp/productionrunner-partial-packing.png'});
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});

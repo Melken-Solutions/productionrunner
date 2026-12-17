@@ -9,7 +9,7 @@ from .admin import epoch
 from .request_outside import get_plan, parse as outside_fields, save as save_outside
 
 from . import request_job_plan as request_plan
-from . import custom_fields, request_documents, part_variants
+from . import custom_fields, request_documents, part_variants, local_stock
 
 SOURCES = ('manual', 'po', 'erp', 'email', 'smartsheet', 'other')
 EDIT_FIELDS = ('item_type', 'source', 'source_reference', 'requester', 'destination', 'required_date', 'pn', 'revision', 'quantity', 'description')
@@ -55,6 +55,11 @@ def log(conn, tenant, user, rid, action, detail, stamp):
 
 
 def link_ticket(conn, tenant, user, req, tid, stamp):
+    destination=local_stock.request_choice(conn,tenant,req['id'])
+    if destination['local']:
+        from .inventory import config
+        if not config(conn,tenant):abort(409,'Activate Inventory before releasing local-stock production.')
+    conn.execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(tenant,tid,user,'production_destination_selected',json.dumps(destination),stamp))
     start=production_calendar.request_start(conn,tenant,req['id'])
     if start:
         conn.execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'production_day_planned',?,?)",(tenant,tid,user,json.dumps(dict(unit_id=None,day=start,reason='Scheduled start from production request')),stamp))
@@ -93,6 +98,8 @@ def register_intake(app, db, roles_required, now):
         data = {key: request.form.get(key, '').strip() for key in EDIT_FIELDS}
         if data['item_type'] not in {'standard', 'custom'} or data['source'] not in SOURCES:
             abort(400, 'Choose standard/custom and a request source.')
+        selected=local_stock.collect(db(),g.tenant['id'],request.form)
+        if selected['destination_id']:data['destination']=selected['name']
         erp_origin=data['source'] in erp.settings(db(),g.tenant['id'])['required_sources'] or bool(request.form.get('erp_path'))
         for key, limit in [('source_reference', 500), ('requester', 200), ('destination', 500), ('description', 4000)]:
             if len(data[key]) > limit or (not data[key] and (key != 'source_reference' or data['source'] != 'manual' and not erp_origin)):
@@ -148,10 +155,10 @@ def register_intake(app, db, roles_required, now):
             existing=matching_part(db(),g.tenant['id'],data['pn'],data['revision'])
             if existing: active(db(),g.tenant['id'],existing['id'])
             db().execute('INSERT INTO intake_requests(id,tenant_id,' + ','.join(EDIT_FIELDS) + ',created_by,created_at) VALUES(' + ','.join('?' for _ in range(len(EDIT_FIELDS)+4)) + ')', (rid, g.tenant['id'], *(data[k] for k in EDIT_FIELDS), g.user['id'], now()))
+            local_stock.save(db(),g.tenant['id'],g.user['id'],rid,local_stock.collect(db(),g.tenant['id'],request.form),now())
             start=production_calendar.validate_start(request.form.get('scheduled_start','').strip(),data['required_date'])
             production_calendar.save_request_start(db(),g.tenant['id'],g.user['id'],rid,start,now())
-            erp_data=erp.collect(request.form)
-            erp.path_for(erp.settings(db(),g.tenant['id']),erp_data,data['source'])
+            erp_data=erp.apply_source(erp.settings(db(),g.tenant['id']),erp.collect(request.form),data['source'])
             erp.save(db(),g.tenant['id'],g.user['id'],rid,erp_data,now())
             from .materials import select_material,save_request
             variant=part_variants.collect(db(),g.tenant['id'],data,request.form)
@@ -205,8 +212,7 @@ def register_intake(app, db, roles_required, now):
             previous_start=production_calendar.request_start(db(),g.tenant['id'],rid)
             start=production_calendar.validate_start(request.form.get('scheduled_start',previous_start).strip(),data['required_date'])
             previous_erp=erp.saved(db(),g.tenant['id'],rid)
-            erp_data=erp.collect(request.form,previous_erp)
-            erp.path_for(erp.settings(db(),g.tenant['id']),erp_data,data['source'])
+            erp_data=erp.apply_source(erp.settings(db(),g.tenant['id']),erp.collect(request.form,previous_erp),data['source'])
             previous_schedule=delivery_schedule.request_schedule(db(),g.tenant['id'],rid)
             schedule=delivery_schedule.parse(request.form,data['quantity'],data['required_date'],previous_schedule)
             before = {key: row[key] for key in EDIT_FIELDS}
@@ -225,8 +231,11 @@ def register_intake(app, db, roles_required, now):
             custom=custom_fields.collect(db(),g.tenant['id'],request.form,previous_custom)
             uploaded = request_documents.save(db(),g.tenant['id'],g.user['id'],data,now())
             if uploaded: log(db(),g.tenant['id'],g.user['id'],rid,'documents_uploaded',uploaded,now())
-            if variant != previous_variant or start != previous_start or erp_data != previous_erp or schedule != previous_schedule or uploaded or previous_custom != custom or previous_plan != plan or before != data or previous_outside != outside or previous_material != material:
+            previous_destination=local_stock.request_choice(db(),g.tenant['id'],rid)
+            destination=local_stock.collect(db(),g.tenant['id'],request.form,previous_destination)
+            if destination != previous_destination or variant != previous_variant or start != previous_start or erp_data != previous_erp or schedule != previous_schedule or uploaded or previous_custom != custom or previous_plan != plan or before != data or previous_outside != outside or previous_material != material:
                 db().execute('UPDATE intake_requests SET ' + ','.join(key+'=?' for key in EDIT_FIELDS) + ",status='preparing',part_id=NULL,approved_by=NULL,approved_at=NULL,version=version+1 WHERE tenant_id=? AND id=?", (*(data[k] for k in EDIT_FIELDS), g.tenant['id'], rid))
+                local_stock.save(db(),g.tenant['id'],g.user['id'],rid,destination,now())
                 production_calendar.save_request_start(db(),g.tenant['id'],g.user['id'],rid,start,now())
                 erp.save(db(),g.tenant['id'],g.user['id'],rid,erp_data,now())
                 part_variants.save(db(),g.tenant['id'],g.user['id'],rid,variant,now())

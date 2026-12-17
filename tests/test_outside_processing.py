@@ -179,3 +179,22 @@ def test_planner_can_revert_before_release(app):
     assert plan(app,c,path,op).status_code==302
     assert plan(app,c,path,op,mode='internal').status_code==302
     assert rows(app,'SELECT * FROM outside_steps')==[]
+
+
+def test_outside_middle_step_blocks_downstream_until_return_accepted(app):
+    c,path,ops=setup(app,route='Laser | Cut\nDeburr | Deburr\nBend | Vendor bends\nCountersink | Drill\nAssembly | Assemble')
+    station=rows(app,'SELECT id FROM stations')[0][0]
+    for op in (ops[0],ops[1],ops[3],ops[4]):assert assign(app,c,path,op,station).status_code==302
+    assert plan(app,c,path,ops[2],service='Bending').status_code==302
+    assert release(app,c,path).status_code==302
+    sign_in(c,'operator')
+    for op in ops[:2]:assert post(c,path+'/complete',version=version(app,path),operation_id=op['id'],confirm='yes').status_code==302
+    assert post(c,path+'/complete',version=version(app,path),operation_id=ops[3]['id'],confirm='yes').status_code==409
+    sign_in(c,'planner');assert act(app,c,path,ops[2],'send',quantity='2').status_code==302
+    sid=last(app,'send');assert act(app,c,path,ops[2],'receive',shipment_id=sid,quantity='2').status_code==302
+    rid=last(app,'receive')
+    sign_in(c,'operator');assert post(c,path+'/complete',version=version(app,path),operation_id=ops[3]['id'],confirm='yes').status_code==409
+    sign_in(c,'inspector');assert act(app,c,path,ops[2],'inspect',receipt_id=rid,result='pass').status_code==302
+    sign_in(c,'operator')
+    for op in ops[3:]:assert post(c,path+'/complete',version=version(app,path),operation_id=op['id'],confirm='yes').status_code==302
+    assert rows(app,'SELECT state FROM tickets')[0][0]=='awaiting_inspection'

@@ -28,6 +28,10 @@ def save_group(conn, tenant, user, data, stamp, *, previous=None, new_tickets=Fa
     (including removed members) must advance their version on every group edit.
     Validation and transaction ownership remain with the calling workflow.
     """
+    from .local_stock import job
+    for member in data['members']:
+        destination=job(conn,tenant,member['ticket_id'])
+        if destination and destination['local']:abort(409,'Local-stock production is received into inventory, not packed together. Create a stock shipment after receipt.')
     action = 'pack_group_updated' if previous else 'pack_group_created'
     detail = dict(group_id=previous['id'], before={k:previous[k] for k in data}, after=data) if previous else data
     entry = conn.execute(

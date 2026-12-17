@@ -1,6 +1,7 @@
 """Plan the ordered work at intake and snapshot it into the JobRunner."""
 import json
 from flask import abort
+from .local_stock import stages
 
 STAGES = ('inspection', 'packing', 'shipping')
 
@@ -51,8 +52,10 @@ def parse(form, previous=None):
         if form.get('outside_required')=='yes':
             if sum(step['outside'] for step in cleaned['steps'])>1:
                 abort(400,'Use one outside operation for this vendor plan.')
-            cleaned['steps']=[step for step in cleaned['steps'] if not step['outside']]
-            cleaned['steps'].append(vendor_operation(form))
+            if any(step['outside'] for step in cleaned['steps']):
+                cleaned['steps']=[vendor_operation(form) if step['outside'] else step for step in cleaned['steps']]
+            else:
+                cleaned['steps'].append(vendor_operation(form))
             if len(cleaned['steps'])>20:raise ValueError
         for stage in STAGES:
             value = plan.get(stage, {})
@@ -96,11 +99,9 @@ def validate(conn, tenant, rid):
     outside_steps = [s for s in plan['steps'] if s['outside']]
     if not plan['steps'] or len(outside_steps) != (1 if outside else 0):
         abort(409, 'Complete the Job Plan route, including exactly one outside step when outside processing is requested.')
-    if outside_steps and not plan['steps'][-1]['outside']:
-        abort(409, 'Outside processing must follow all internal production steps, before inbound inspection, packing and shipping.')
-    for step in plan['steps'] + [plan[k] for k in STAGES]:
+    for step in plan['steps'] + [plan[k] for k in stages(conn,tenant,rid=rid)]:
         if not step['criteria']:
-            abort(409, 'Enter acceptance checks for every Job Plan step, inspection, packing and shipping.')
+            abort(409, 'Enter acceptance checks for every required Job Plan step and final stage.')
         if step.get('outside'):
             if step['first_piece'] or step['station_id']:
                 abort(409, 'Outside work uses the vendor and receiving inspection, not an internal station or first-piece check.')
@@ -108,10 +109,6 @@ def validate(conn, tenant, rid):
             abort(409, 'Assign an active station to each internal Job Plan step and final stage.')
     if any(not s['name'] or not s['instructions'] for s in plan['steps']):
         abort(409, 'Name each Job Plan step and provide work instructions.')
-    from .materials import request_material
-    material = request_material(conn, tenant, rid)
-    if material and material['spec']['required_service'] and not plan['steps'][-1]['outside']:
-        abort(409, 'The material-required outside service must be the final production operation, before inspection and packing.')
     if plan['dxf_required'] and not conn.execute('SELECT 1 FROM intake_requests r JOIN part_revisions p ON p.tenant_id=r.tenant_id AND p.pn=r.pn AND p.revision=r.revision JOIN part_dxf d ON d.tenant_id=p.tenant_id AND d.part_revision_id=p.id WHERE r.tenant_id=? AND r.id=?', (tenant, rid)).fetchone():
         abort(409, 'Upload the required DXF before approving this Job Plan.')
     return plan
@@ -139,6 +136,6 @@ def apply(conn, tenant, rid, tid, user, stamp, event):
             conn.execute('INSERT INTO operation_assignments VALUES(?,?,?,?,NULL) ON CONFLICT(operation_id) DO UPDATE SET station_id=excluded.station_id', (tenant, tid, op['id'], step['station_id']))
     for stage in STAGES:
         station = conn.execute('SELECT name FROM stations WHERE tenant_id=? AND id=?', (tenant, plan[stage]['station_id'])).fetchone()
-        data[stage] = dict(plan[stage], station_name=station['name'])
+        data[stage] = dict(plan[stage], station_name=station['name'] if station else '')
     cursor = conn.execute('INSERT INTO job_plans(tenant_id,ticket_id,data,actor_id,reason,created_at) VALUES(?,?,?,?,?,?)', (tenant, tid, json.dumps(data), user, 'Copied from approved request ' + rid, stamp))
     event(tid, 'job_plan_from_request', json.dumps(dict(request_id=rid, plan_id=cursor.lastrowid, plan=data, route=plan['steps'])))

@@ -12,10 +12,10 @@
   function plan() { try { return JSON.parse(document.getElementById('request-plan-json').value); } catch { return {steps:[]}; } }
   function renderReview() {
     const data = plan();
+    const local=form.dataset.localStock==='yes', stages=local?['inspection']:['inspection','packing','shipping'];
     const route = document.getElementById('planner-route'); route.replaceChildren();
-    const names = (data.steps || []).map(s => s.name || 'Name this step');
-    if (data.steps?.some(s => s.outside)) names.push('Inbound inspection');
-    names.push('Inspection','Packing','Shipping');
+    const names = (data.steps || []).flatMap(s => s.outside ? [s.name || 'Outside processing','Inbound inspection'] : [s.name || 'Name this step']);
+    names.push(...(local?['Inspection','Receive into local stock']:['Inspection','Packing','Shipping']));
     names.forEach((name, i) => { if (i) route.append(node('b','→')); route.append(node('span',name)); });
     review.replaceChildren();
     const exceptions=['pn','revision','requester','destination','description'].filter(name=>!value(name));
@@ -32,18 +32,18 @@
     const shipments=[...form.querySelectorAll('.shipment-row')].filter(r=>r.querySelector('[name=shipment_quantity]').value).map(r=>`${r.querySelector('[name=shipment_quantity]').value} units · Ship by ${r.querySelector('[name=shipment_date]').value || 'choose a date'}`);
     const erpPath=form.elements.erp_path;
     if(erpPath?.value)card('ERP demand references',[erpPath.selectedOptions[0].textContent,...['production_order','sales_order','sales_line','customer_po','support_reference'].filter(k=>value('erp_'+k)).map(k=>`${form.elements['erp_'+k].closest('label').textContent.trim()}: ${value('erp_'+k)}`)],0);
-    card('Delivery plan',value('delivery_mode')==='staged'?['Produce & ship in stages',...shipments,form.querySelector('[data-schedule-balance]')?.textContent || '']:['Ship all together'],0);
+    card('Delivery plan',local?['Receive accepted pieces into local stock; no packing or shipping']:value('delivery_mode')==='staged'?['Produce & ship in stages',...shipments,form.querySelector('[data-schedule-balance]')?.textContent || '']:['Ship all together'],0);
     const shopDetails=[...form.querySelectorAll('[data-custom-label]')].map(el=>`${el.dataset.customLabel}: ${el.value || 'Not specified'}`);
     if(shopDetails.length)card('Shop details',shopDetails,0);
     card('Production route', names.map((name,i)=>`${i+1}. ${name}`),1);
     if (value('outside_required') && form.elements.outside_required.checked) card('Outside processing', [value('outside_vendor') || 'Choose a vendor',value('outside_service') || 'Choose a service',`Expected return: ${value('outside_due_date') || 'needed'}`],1);
-    const unfinished = !data.steps?.length || data.steps.some(s=>!s.name||!s.instructions||!s.criteria||(!s.outside&&!s.station_id)) || ['inspection','packing','shipping'].some(k=>!data[k]?.station_id||!data[k]?.criteria);
+    const unfinished = !data.steps?.length || data.steps.some(s=>!s.name||!s.instructions||!s.criteria||(!s.outside&&!s.station_id)) || stages.some(k=>!data[k]?.station_id||!data[k]?.criteria);
     if (unfinished) {
       const box=node('section','','planner-warning');box.append(node('h3','Complete these plan details'));
       const missing=[];
       if(!data.steps?.length)missing.push('Add at least one production step.');
       (data.steps||[]).forEach((s,i)=>{const fields=[];if(!s.name)fields.push('operation name');if(!s.instructions)fields.push('instructions');if(!s.criteria)fields.push('acceptance checks');if(!s.outside&&!s.station_id)fields.push('station');if(fields.length)missing.push(`Step ${i+1} ${s.name||''}: ${fields.join(', ')}.`);});
-      ['inspection','packing','shipping'].forEach(k=>{const fields=[];if(!data[k]?.station_id)fields.push('station');if(!data[k]?.criteria)fields.push('checks');if(fields.length)missing.push(`${k}: ${fields.join(', ')}.`);});
+      stages.forEach(k=>{const fields=[];if(!data[k]?.station_id)fields.push('station');if(!data[k]?.criteria)fields.push('checks');if(fields.length)missing.push(`${k}: ${fields.join(', ')}.`);});
       const list=node('ul','');missing.forEach(text=>list.append(node('li',text)));box.append(list);const edit=node('button','Complete Job Plan','secondary');edit.type='button';edit.addEventListener('click',()=>show(1));box.append(edit);review.append(box);
     }
     review.append(node('p', data.dxf_required ? 'DXF required before approval.' : 'DXF is not required by this plan.','muted'));

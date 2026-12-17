@@ -41,7 +41,7 @@ def workspace(conn,tenant,group):
         detail=json.loads(e['detail'])
         if detail['group_id']==group['id']:receipts.append(dict(detail,created_at=e['created_at'],username=e['username']))
     return dict(items=items,state=state,boxed=bool(boxes),load=load,manifest_ready=manifest_ready,destination=destination,receipts=receipts,
-        common_pack=items[0]['pack_checks'][:4] if items else [],common_ship=items[0]['ship_checks'][:4] if items else [])
+        common_pack=next((m['pack_checks'][:4] for m in items if m['pack_checks']),[]),common_ship=next((m['ship_checks'][:4] for m in items if m['ship_checks']),[]))
 
 
 def validate_manifest_selection(conn,tenant,group_id,selected,quantities):

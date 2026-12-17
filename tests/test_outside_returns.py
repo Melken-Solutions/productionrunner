@@ -105,3 +105,35 @@ def test_required_measured_return_cannot_use_checks_only(app):
     sign_in(c,'inspector');rid=last(app,'receive')
     assert review(app,c,path,op,rid).status_code==400
     assert review(app,c,path,op,rid,return_check='measurements',plan_evidence='Both 0.10 mm, gauge G-4').status_code==302
+
+
+def test_at_vendor_receiving_queue_partial_and_complete(app):
+    c,path,ops=ready(app)
+    assert b'No parts are currently at vendors' in c.get('/outside/returns').data
+    assert act(app,c,path,ops[0],'send',quantity='2').status_code==302
+    sid=last(app,'send')
+    page=c.get('/outside/returns').data
+    assert b'2 pieces at Coating Shop' in page and b'PO-12' in page
+    assert b'Receive parts' in page and b'name="quantity" value="2"' in page
+    result=act(app,c,path,ops[0],'receive',shipment_id=sid,quantity='1',return_to='outside_returns')
+    assert result.location.endswith('/outside/returns')
+    page=c.get('/outside/returns').data
+    assert b'1 pieces at Coating Shop' in page and b'Review returned parts' in page
+    assert act(app,c,path,ops[0],'receive',shipment_id=sid,quantity='2').status_code==409
+    assert act(app,c,path,ops[0],'receive',shipment_id=sid,quantity='1').status_code==302
+    assert b'No parts are currently at vendors' in c.get('/outside/returns').data
+
+
+def test_at_vendor_serial_selection_and_permissions(app):
+    c,path,ops=ready(app,serial=True)
+    assert act(app,c,path,ops[0],'send',serials='S1\nS2').status_code==302
+    sid=last(app,'send')
+    page=c.get('/outside/returns').data
+    assert b'name="return_serial" value="S1"' in page
+    assert act(app,c,path,ops[0],'receive',shipment_id=sid,return_serial='S1',return_to='outside_returns').status_code==302
+    page=c.get('/outside/returns').data
+    assert b'name="return_serial" value="S1"' not in page
+    assert b'name="return_serial" value="S2"' in page
+    sign_in(c,'inspector')
+    assert b'<summary>Receive parts</summary>' not in c.get('/outside/returns').data
+    assert act(app,c,path,ops[0],'receive',shipment_id=sid,return_serial='S2').status_code==403

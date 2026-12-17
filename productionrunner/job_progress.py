@@ -48,6 +48,7 @@ def quantities(conn,tenant,ticket,delivery=None,data=None):
         elif completed or has_started(u['id']) or u['state']=='in_progress':bucket='underway'
         else:bucket='not_started'
         result[bucket]+=u['quantity']
+    if delivery.get('stored'):result['stored']=delivery['stored']
     result['consistent']=all(v>=0 for k,v in result.items() if k!='ordered') and sum(v for k,v in result.items() if k!='ordered')==result['ordered']
     return result
 
@@ -72,5 +73,6 @@ def quantity_view(conn, tenant, ticket):
     buckets['Accepted · awaiting packing']=delivery['available']
     buckets['Packed · awaiting departure']=delivery['waiting']
     buckets['Shipped']=delivery['departed']
+    if delivery.get('stored'):buckets['Received into shelf stock']=delivery['stored']
     return dict(summary=quantities(conn,tenant,ticket,delivery=delivery),delivery=delivery,buckets=[dict(label=k,quantity=v) for k,v in buckets.items() if v],stages=[dict(op,good=through[op['id']]) for op in ops],scrapped=scrapped,total=sum(buckets.values()))
 
