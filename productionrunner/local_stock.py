@@ -116,3 +116,11 @@ def stages(conn,tenant,*,rid=None,tid=None):
     """Local production ends at acceptance and automatic inventory receipt."""
     choice=request_choice(conn,tenant,rid) if rid else job(conn,tenant,tid)
     return ('inspection',) if choice and choice.get('local') else ('inspection','packing','shipping')
+
+
+def destinations(conn,tenant):
+    """Current job destinations for queue displays; original requests stay intact."""
+    result={}
+    for row in conn.execute("SELECT ticket_id,detail FROM events WHERE tenant_id=? AND action='production_destination_selected' ORDER BY id",(tenant,)):
+        result.setdefault(row['ticket_id'],json.loads(row['detail']))
+    return result

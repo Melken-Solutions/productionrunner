@@ -134,3 +134,20 @@ def test_local_stock_plan_needs_no_packing_or_shipping(app,local):
  with app.test_request_context(),connect(app.config['DATABASE']) as db:
   checks=ticket_checks(db,1,db.execute('SELECT * FROM tickets WHERE id=?',(tid,)).fetchone())
   assert not any(x['label'].startswith(('Packing station','Shipping station')) for x in checks)
+
+
+def test_request_keeps_history_but_workspace_uses_stock_destination(app,monkeypatch):
+ from test_work_tracking import setup
+ from test_job_workspace import view
+ from productionrunner.local_stock import destinations
+ from productionrunner import local_stock
+ assert enable(app).status_code==302
+ monkeypatch.setattr(local_stock,'request_choice',lambda *args:dict(destination_id=12,local=True,name='FLM'))
+ c,tid,code,ops=setup(app)
+ with connect(app.config['DATABASE']) as db:
+  original=db.execute('SELECT destination FROM intake_requests WHERE tenant_id=1 AND ticket_id=?',(tid,)).fetchone()[0]
+  assert destinations(db,1)[tid]['name']=='FLM'
+  assert tid not in destinations(db,2)
+ assert view(app,tid)['source']['destination']=='FLM · Local Stock'
+ with connect(app.config['DATABASE']) as db:
+  assert db.execute('SELECT destination FROM intake_requests WHERE tenant_id=1 AND ticket_id=?',(tid,)).fetchone()[0]==original

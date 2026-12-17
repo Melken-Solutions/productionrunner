@@ -10,13 +10,16 @@ from .stock_orders import info as stock_info
 def overview(conn, tenant, ticket, user, roles, station=None):
     tid=ticket['id'];roles=set(roles)
     from .local_stock import job
-    local=(job(conn,tenant,tid) or {}).get('local')
+    destination=job(conn,tenant,tid) or {}
+    local=destination.get('local')
     delivery=progress(conn,tenant,ticket)
     data=load(conn,tenant,[tid])[tid]
     summary=quantities(conn,tenant,ticket,delivery,data)
     cancelled=bool(conn.execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone())
     plan=current(conn,tenant,tid);stock=stock_info(conn,tenant,tid)
     source=conn.execute('SELECT source_reference,destination,required_date FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone()
+    if source and destination.get('name'):
+        source=dict(source,destination=destination['name']+(' · Local Stock' if local else ''))
     station_row=conn.execute('SELECT id,name FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,station)).fetchone() if station else None
     station=station_row['id'] if station_row else None
     result=dict(summary=summary,remaining=delivery['remaining'],source=source or stock,station=station_row,stock=bool(stock),

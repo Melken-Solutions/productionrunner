@@ -177,11 +177,16 @@ def register_tv(app,db,roles_required,now):
             visible={r['ticket_id'] for r in rows}
             tickets={t['id']:t for t in db().execute('SELECT * FROM tickets WHERE tenant_id=?',(g.tenant['id'],)) if t['id'] in visible}
             requests={r['ticket_id']:r for r in db().execute('SELECT ticket_id,required_date,source_reference,destination FROM intake_requests WHERE tenant_id=?',(g.tenant['id'],))}
+            from .local_stock import destinations
+            job_destinations=destinations(db(),g.tenant['id'])
             deliveries=progress_many(db(),g.tenant['id'],tickets.values())
             for tid in visible:
                 t=tickets[tid]
                 req=requests.get(tid)
                 references[tid]=dict(source_reference=req['source_reference'],destination=req['destination']) if req else dict(source_reference='',destination='')
+                destination=job_destinations.get(tid)
+                if destination and destination.get('name'):
+                    references[tid]['destination']=destination['name']+(' · Local Stock' if destination.get('local') else '')
                 if not references[tid]['source_reference']:
                     from .erp import job_details
                     erp_info=job_details(db(),g.tenant['id'],tid)
