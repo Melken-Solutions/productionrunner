@@ -13,13 +13,27 @@ def request_choice(conn,tenant,rid):
     return json.loads(row['detail']) if row else dict(destination_id=None,local=False,name='')
 
 
+def destination_types(conn,tenant):
+    types={}
+    for row in conn.execute("SELECT detail FROM auth_events WHERE tenant_id=? AND action='destination_type_saved' ORDER BY id",(tenant,)):
+        data=json.loads(row['detail']);types[data['destination_id']]=data['kind']
+    local=setting(conn,tenant)
+    if local:types[local]='warehouse'
+    return types
+
+
 def collect(conn,tenant,form,previous=None):
     if 'delivery_destination_id' not in form:return previous or dict(destination_id=None,local=False,name='')
     ident=form.get('delivery_destination_id','')
-    if not ident:return dict(destination_id=None,local=False,name='')
+    kind=form.get('delivery_kind','')
+    if kind and kind not in {'warehouse','customer'}:abort(400,'Choose warehouse or customer delivery.')
+    if not ident:
+        if kind=='warehouse':abort(400,'Choose a warehouse for this request.')
+        return dict(destination_id=None,local=False,name='')
     if not ident.isdecimal() or len(ident)>10:abort(400,'Choose a valid delivery destination.')
     d=conn.execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND id=? AND active=1',(tenant,ident)).fetchone()
     if not d:abort(400,'Choose an active delivery destination.')
+    if kind and destination_types(conn,tenant).get(d['id'],'customer')!=kind:abort(400,'Choose a destination matching the delivery type.')
     local=d['id']==setting(conn,tenant)
     from .inventory import config
     if local and not config(conn,tenant):abort(409,'Platform Admin must activate Inventory before planning local-stock production.')
@@ -60,8 +74,25 @@ def register(app,db,roles_required,now):
     def context():
         def choices():
             if not g.tenant:return []
-            return db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall()
-        return dict(delivery_destinations=choices,local_stock_destination=lambda:setting(db(),g.tenant['id']),delivery_choice=lambda rid:request_choice(db(),g.tenant['id'],rid),production_destination=lambda tid:job(db(),g.tenant['id'],tid))
+            types=destination_types(db(),g.tenant['id'])
+            return [dict(d,kind=types.get(d['id'],'customer')) for d in db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],))]
+        return dict(destination_types=lambda:destination_types(db(),g.tenant['id']),delivery_destinations=choices,local_stock_destination=lambda:setting(db(),g.tenant['id']),delivery_choice=lambda rid:request_choice(db(),g.tenant['id'],rid),production_destination=lambda tid:job(db(),g.tenant['id'],tid))
+
+    @app.post('/admin/destination-type')
+    @roles_required('admin')
+    def destination_type_settings():
+        from flask import redirect,url_for
+        from .intake import actor
+        from .inventory import audit
+        with db():
+            db().execute('BEGIN IMMEDIATE');actor(db(),g.tenant['id'],g.user['id'],('admin',))
+            raw=request.form.get('destination_id','');kind=request.form.get('kind')
+            if not raw.isdecimal() or len(raw)>10 or kind not in {'warehouse','customer'}:abort(400,'Choose a destination and type.')
+            dest=db().execute('SELECT id FROM shipping_destinations WHERE tenant_id=? AND id=?',(g.tenant['id'],raw)).fetchone()
+            if not dest:abort(404,'Unknown destination.')
+            if dest['id']==setting(db(),g.tenant['id']) and kind!='warehouse':abort(409,'The local inventory destination must remain a warehouse.')
+            audit(db(),g.tenant['id'],g.user['id'],'destination_type_saved',dict(destination_id=dest['id'],kind=kind),now())
+        return redirect(url_for('shipping_admin'))
 
     @app.post('/admin/local-stock-destination')
     @roles_required('admin')

@@ -72,3 +72,38 @@ def test_completed_stock_is_available_without_shipping(app,qc,serial,local,monke
             assert p['stored']==amount and p['departed']==0
             assert p['closed']==(not serial)
         assert len(rows(app,"SELECT * FROM auth_events WHERE action='inventory_released'"))==1
+
+
+def test_warehouse_classification_and_request_validation(app):
+ from test_intake import receive
+ from productionrunner.local_stock import destination_types
+ c=app.test_client();ids=destinations(app,c)
+ assert post(c,'/admin/destination-type',destination_id=str(ids[1]),kind='warehouse').status_code==302
+ assert post(c,'/admin/destination-type',destination_id=str(ids[0]),kind='customer').status_code==409
+ assert post(c,'/admin/destination-type',destination_id='99999',kind='warehouse').status_code==404
+ assert post(c,'/admin/shipping',action='destination',name='Customer A',address='Customer address',reason='Setup',destination_kind='customer').status_code==302
+ customer=rows(app,"SELECT id FROM shipping_destinations WHERE name='Customer A'")[0][0]
+ with connect(app.config['DATABASE']) as db:
+  assert destination_types(db,1)[ids[1]]=='warehouse'
+  assert destination_types(db,2)=={}
+ sign_in(c,'planner')
+ assert post(c,'/admin/destination-type',destination_id=str(ids[1]),kind='customer').status_code==403
+ assert receive(c,delivery_kind='warehouse',delivery_destination_id='').status_code==400
+ assert receive(c,delivery_kind='warehouse',delivery_destination_id=str(customer)).status_code==400
+ assert receive(c,delivery_kind='warehouse',delivery_destination_id=str(ids[1]),destination='').status_code==302
+ assert receive(c,source='smartsheet',delivery_kind='customer',delivery_destination_id='',destination='New recipient').status_code==302
+
+
+def test_browser_delivery_type_follows_source(app):
+ import os,subprocess
+ if os.environ.get('PR_BROWSER_TESTS')!='1':pytest.skip('Opt-in browser test')
+ from threading import Thread
+ from werkzeug.serving import make_server
+ c=app.test_client();ids=destinations(app,c)
+ assert post(c,'/admin/destination-type',destination_id=str(ids[1]),kind='warehouse').status_code==302
+ sign_in(c,'planner')
+ server=make_server('127.0.0.1',0,app,threaded=True);worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+ try:
+  r=subprocess.run(['node','tests/browser/delivery-types.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,warehouse=ids[1])),capture_output=True,text=True,timeout=60)
+  assert r.returncode==0,r.stdout+r.stderr
+ finally:server.shutdown();worker.join(timeout=5);server.server_close()

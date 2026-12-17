@@ -29,3 +29,9 @@ On New production request, select the saved Delivery destination. Source (ERP, e
 For Local Stock, the final accepted production quantity is automatically released from the original order reservation into available inventory, within the completion/inspection transaction. Full/Standard QC waits for acceptance; No QC receives on final operation completion. Serial/lot travelers are received as each finishes. Receipts are idempotent and retain the actual actor and traveler IDs. They close the stored portion without creating shipped quantities. Local-stock production cannot join a pack-together group; use a later Ship from stock request for outbound orders.
 
 Historical jobs are not automatically converted or backfilled.
+
+## Delivery choices by request source
+
+ERP requests default to **Warehouse → Which warehouse?**. Other sources default to **Customer / other recipient**, with saved customer destinations or a new recipient. Planners may change the delivery type for exceptions, such as an ERP order going directly to a customer. Changing the source clears the previous delivery selection to avoid carrying a warehouse into a customer order.
+
+Under Organization Admin → Shipping setup, classify each destination as Warehouse or Customer / other recipient, either when adding it or with Save type. The configured local inventory destination is always a warehouse. Existing unclassified destinations remain customer/other until an admin classifies them; warehouse status is never inferred from its name. For FLM/Plano, mark Plano as Warehouse and configure FLM as the Local inventory destination. Only FLM receipts enter locally tracked stock.

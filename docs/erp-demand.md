@@ -43,3 +43,5 @@ Organization Admin → ERP & demand settings → “When the request source is�
 On New production request, choose the visible Request source once. Required references appear first; optional references and workflow exceptions stay collapsed. The automatically added clearance checks and confirmation checkpoint can be reviewed under “Steps added automatically.” Source changes refresh the workflow while preserving entered reference values for review. Drafts may remain incomplete, but required references and clear-to-build checks remain enforced at approval/release.
 
 Server-side request creation, editing and repeat-job preparation resolve the same defaults. Choosing a source does not fabricate ERP verification, mark a job HOT, change its delivery destination, or post to an ERP. Released jobs retain their snapshotted requirements.
+
+Request source also suggests the delivery type: ERP starts with a warehouse picker; other sources start with customer/other choices. The planner can override that suggestion for exceptions. Warehouse/customer classification is configured in Shipping setup; it does not change released job destinations.
