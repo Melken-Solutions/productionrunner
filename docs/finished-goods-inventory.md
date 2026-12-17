@@ -32,6 +32,6 @@ Historical jobs are not automatically converted or backfilled.
 
 ## Delivery choices by request source
 
-ERP requests default to **Warehouse → Which warehouse?**. Other sources default to **Customer / other recipient**, with saved customer destinations or a new recipient. Planners may change the delivery type for exceptions, such as an ERP order going directly to a customer. Changing the source clears the previous delivery selection to avoid carrying a warehouse into a customer order.
+Each organization configures source delivery defaults under ERP & demand settings → When the request source is. Choose **Warehouse**, **Customer / other recipient**, or **Planner chooses** for each source. There is no global ERP or Smartsheet delivery assumption; unconfigured sources require the planner to choose. Planners may change the delivery type for exceptions, such as an ERP order going directly to a customer. Changing the source clears the previous delivery selection to avoid carrying a warehouse into a customer order.
 
 Under Organization Admin → Shipping setup, classify each destination as Warehouse or Customer / other recipient, either when adding it or with Save type. The configured local inventory destination is always a warehouse. Existing unclassified destinations remain customer/other until an admin classifies them; warehouse status is never inferred from its name. For FLM/Plano, mark Plano as Warehouse and configure FLM as the Local inventory destination. Only FLM receipts enter locally tracked stock.

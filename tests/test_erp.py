@@ -127,3 +127,18 @@ def test_browser_source_rules(app):
   r=subprocess.run(['node','tests/browser/source-workflows.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,standard=standard['id'],urgent=urgent['id'])),capture_output=True,text=True,timeout=60)
   assert r.returncode==0,r.stdout+r.stderr
  finally:server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_delivery_defaults_belong_to_each_organization(app):
+ c,plan=setup(app);sign_in(c,'admin')
+ data=dict(action='source_defaults',version='0',delivery_erp='customer',delivery_smartsheet='warehouse',reason='Our delivery process')
+ assert post(c,'/admin/erp',**data).status_code==302
+ with connect(app.config['DATABASE']) as db:
+  assert settings(db,1)['delivery_defaults']['erp']=='customer'
+  assert settings(db,2).get('delivery_defaults',{})=={}
+ page=c.get('/requests/new')
+ assert b'"erp": "customer"' in page.data
+ data['version']=str(cfg(app)['version']);data['delivery_erp']='invalid'
+ assert post(c,'/admin/erp',**data).status_code==400
+ sign_in(c,'planner');data['delivery_erp']='warehouse'
+ assert post(c,'/admin/erp',**data).status_code==403

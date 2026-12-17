@@ -26,6 +26,7 @@ def collect(conn,tenant,form,previous=None):
     if 'delivery_destination_id' not in form:return previous or dict(destination_id=None,local=False,name='')
     ident=form.get('delivery_destination_id','')
     kind=form.get('delivery_kind','')
+    if 'delivery_kind' in form and not kind:abort(400,'Choose warehouse or customer delivery.')
     if kind and kind not in {'warehouse','customer'}:abort(400,'Choose warehouse or customer delivery.')
     if not ident:
         if kind=='warehouse':abort(400,'Choose a warehouse for this request.')

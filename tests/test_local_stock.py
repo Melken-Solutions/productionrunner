@@ -101,6 +101,7 @@ def test_browser_delivery_type_follows_source(app):
  from werkzeug.serving import make_server
  c=app.test_client();ids=destinations(app,c)
  assert post(c,'/admin/destination-type',destination_id=str(ids[1]),kind='warehouse').status_code==302
+ assert post(c,'/admin/erp',action='source_defaults',version='0',delivery_erp='warehouse',delivery_smartsheet='customer',reason='Organization delivery defaults').status_code==302
  sign_in(c,'planner')
  server=make_server('127.0.0.1',0,app,threaded=True);worker=Thread(target=server.serve_forever,daemon=True);worker.start()
  try:

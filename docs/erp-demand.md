@@ -44,4 +44,4 @@ On New production request, choose the visible Request source once. Required refe
 
 Server-side request creation, editing and repeat-job preparation resolve the same defaults. Choosing a source does not fabricate ERP verification, mark a job HOT, change its delivery destination, or post to an ERP. Released jobs retain their snapshotted requirements.
 
-Request source also suggests the delivery type: ERP starts with a warehouse picker; other sources start with customer/other choices. The planner can override that suggestion for exceptions. Warehouse/customer classification is configured in Shipping setup; it does not change released job destinations.
+Request source suggests the delivery type configured by that organization under “When the request source is…”. Each source can default to Warehouse, Customer / other recipient, or Planner chooses. Unconfigured sources use Planner chooses. The planner can override that suggestion for exceptions. Warehouse/customer classification is configured in Shipping setup; it does not change released job destinations.

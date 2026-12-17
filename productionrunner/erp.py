@@ -127,12 +127,17 @@ def register(app,db,roles_required,now,lock_ticket,event):
                     cfg.update(name=name,required_sources=sources)
                 elif request.form.get('action')=='source_defaults':
                     defaults={}
+                    delivery=dict(cfg.get('delivery_defaults',{}))
                     for source in SOURCES:
+                        kind=request.form.get('delivery_'+source,delivery.get(source,''))
+                        if kind not in {'','warehouse','customer'}:abort(400,'Choose planner decides, warehouse, or customer delivery.')
+                        delivery[source]=kind
                         ident=request.form.get('default_'+source,'')
                         if ident:
                             if not any(p['id']==ident and p['active'] and p['source']==source for p in cfg['paths']):abort(400,'Choose an active workflow matching each source.')
                             defaults[source]=ident
                     cfg['source_defaults']=defaults
+                    cfg['delivery_defaults']=delivery
                 elif request.form.get('action')=='path':
                     ident=request.form.get('path_id') or secrets.token_hex(6)
                     old=next((p for p in cfg['paths'] if p['id']==ident),None)
