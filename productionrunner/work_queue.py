@@ -1,5 +1,6 @@
 """Read-only work queue search, filters, and presentation ordering."""
 from .production_calendar import ordered, assignments
+from .fulfillment import progress_many
 
 SORTS={'newest':'Newest jobs first','oldest':'Oldest jobs first','priority':'HOT priority / schedule','start':'Scheduled start','due':'Required date','part':'Part number'}
 STATES={'':'All production statuses','planning':'Awaiting release','ready':'Ready','in_progress':'In progress','awaiting_inspection':'Awaiting inspection','held':'Held','accepted':'Accepted','cancelled':'Cancelled'}
@@ -14,6 +15,10 @@ def select(conn,tenant,args):
     if filters['station'] not in {str(s['id']) for s in stations}:filters['station']=''
     tickets=conn.execute('SELECT t.*,p.priority AS hot_priority,p.hot_since FROM tickets t LEFT JOIN ticket_priorities p ON p.tenant_id=t.tenant_id AND p.ticket_id=t.id WHERE t.tenant_id=? ORDER BY t.created_at DESC,t.id DESC',(tenant,)).fetchall()
     total=len(tickets)
+    filters['show_completed']=args.get('show_completed')=='yes'
+    delivery=progress_many(conn,tenant,tickets)
+    if not filters['show_completed']:
+        tickets=[t for t in tickets if not delivery[t['id']]['closed']]
     requests={r['ticket_id']:dict(r) for r in conn.execute('SELECT ticket_id,required_date,source_reference,destination FROM intake_requests WHERE tenant_id=? AND ticket_id IS NOT NULL',(tenant,))}
     cancelled={r['ticket_id'] for r in conn.execute('SELECT ticket_id FROM ticket_cancellations WHERE tenant_id=?',(tenant,))}
     unreleased={r['ticket_id'] for r in conn.execute('SELECT ticket_id FROM ticket_dispatch WHERE tenant_id=? AND released=0',(tenant,))}
