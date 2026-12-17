@@ -142,6 +142,9 @@ def register_serials(app, db, roles_required, now):
                          (unit['tenant_id'], unit['ticket_id'], unit_id, g.user['id'], result, notes, now()))
             update_unit_state(db(), unit, 'accepted' if result == 'pass' else 'held')
             unit_event(unit, 'unit_inspection_' + result, notes)
+            if result=='pass':
+                from .local_stock import receive
+                receive(db(),g.tenant['id'],unit['ticket_id'],g.user['id'],now(),unit_id)
         if request.form.get('touch_inspection')=='yes':return redirect(url_for('inspection_work',code=unit_id))
         return redirect(url_for('unit_detail', unit_id=unit_id))
 

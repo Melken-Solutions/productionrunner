@@ -1,0 +1,1 @@
+(()=>{const select=document.getElementById('delivery-destination'),input=document.querySelector('[name=destination]');if(!select||!input)return;function update(){input.required=!select.value;input.readOnly=!!select.value;if(select.value)input.value=select.selectedOptions[0].dataset.name;}select.addEventListener('change',update);update();})();

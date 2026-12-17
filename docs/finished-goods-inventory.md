@@ -19,3 +19,13 @@ Admin/planner can receive/adjust; management and operators can view. Production/
 Balances are derived from production acceptance records, active physical departures, and append-only organization adjustment/stock-receipt events. Reads do not mutate data. Existing database transaction serialization prevents concurrent overselling. No schema migration is required.
 
 This release does not provide raw-material inventory, valuation/costing, multiple bins or warehouse transfers, ERP writeback, stock-receipt reversal, or subscription billing. Activation is controlled by the platform admin and recorded in platform history; it does not automatically charge a card. Existing activations and their original accounting cutoff remain unchanged. Confirm add-on authorization before activation; opening counts can be entered incrementally afterward.
+
+## Production for local stock
+
+In Organization Admin → Shipping setup, add the physical destination if needed and select it as the Local inventory destination (for example, FLM Local Stock). Inventory must be activated by Platform Admin before the planner uses it. Only one local inventory location is tracked; an external warehouse such as Plano remains a shipping destination.
+
+On New production request, select the saved Delivery destination. Source (ERP, email, etc.) does not decide inventory treatment. Free text alone never enables automatic local receipt. The choice is snapshotted on the job at release; subsequent setup changes do not reroute existing jobs.
+
+For Local Stock, the final accepted production quantity is automatically released from the original order reservation into available inventory, within the completion/inspection transaction. Full/Standard QC waits for acceptance; No QC receives on final operation completion. Serial/lot travelers are received as each finishes. Receipts are idempotent and retain the actual actor and traveler IDs. They close the stored portion without creating shipped quantities. Local-stock production cannot join a pack-together group; use a later Ship from stock request for outbound orders.
+
+Historical jobs are not automatically converted or backfilled.

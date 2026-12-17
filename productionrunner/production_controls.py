@@ -170,4 +170,7 @@ def register_controls(app, db, roles_required, now, lock_ticket):
             else:
                 db().execute('UPDATE tickets SET state=?,version=version+1 WHERE tenant_id=? AND id=?', (state, g.tenant['id'], case['ticket_id']))
             event(case['ticket_id'], case['unit_id'], 'rework_inspection_' + result, f'Rework {case_id}: {notes}')
+            if state=='accepted':
+                from .local_stock import receive
+                receive(db(),g.tenant['id'],case['ticket_id'],g.user['id'],now(),case['unit_id'])
         return redirect(url_for('rework_detail', case_id=case_id))

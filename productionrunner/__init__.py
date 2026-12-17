@@ -256,6 +256,8 @@ def create_app(config=None):
     register_group_fulfillment(app,db,roles_required,now,event)
     from .inventory import register as register_inventory
     register_inventory(app,db,roles_required,now)
+    from .local_stock import register as register_local_stock
+    register_local_stock(app,db,roles_required,now)
     from .quality_levels import register as register_quality_levels
     register_quality_levels(app,db,roles_required,now,lock_ticket,event)
     from .inspection_policy import register as register_inspection_policy
@@ -524,6 +526,9 @@ def create_app(config=None):
                          (g.tenant['id'], ticket_id, g.user['id'], result, notes, now()))
             db().execute('UPDATE tickets SET state=?,version=version+1 WHERE id=? AND tenant_id=?', ('accepted' if result == 'pass' else 'held', ticket_id, g.tenant['id']))
             event(ticket_id, 'inspection_' + result, notes)
+            if result=='pass':
+                from .local_stock import receive
+                receive(db(),g.tenant['id'],ticket_id,g.user['id'],now())
         if request.form.get('touch_inspection')=='yes':return redirect(url_for('inspection_work',code=ticket_id))
         return redirect(url_for('ticket_detail', ticket_id=ticket_id))
 

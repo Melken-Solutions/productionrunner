@@ -52,6 +52,9 @@ def finish_state(conn,tenant,tid,event,unit=None):
     from .lots import quantity
     amount=quantity(conn,tenant,unit) if unit else conn.execute('SELECT quantity FROM tickets WHERE tenant_id=? AND id=?',(tenant,tid)).fetchone()[0]
     event(tid,'production_completed_without_qc',json.dumps(dict(unit_id=unit,quantity=amount,policy=p,inspection_performed=False)))
+    from .local_stock import receive
+    recorded=conn.execute("SELECT actor_id,created_at FROM events WHERE tenant_id=? AND ticket_id=? AND action='production_completed_without_qc' ORDER BY id DESC LIMIT 1",(tenant,tid)).fetchone()
+    receive(conn,tenant,tid,recorded['actor_id'],recorded['created_at'],unit)
     return 'accepted'
 
 
