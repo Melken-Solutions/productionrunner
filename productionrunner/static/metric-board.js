@@ -14,6 +14,12 @@
  for(const col of data.columns){const th=document.createElement('th');th.scope='col';th.textContent=col.label;headings.push(th);}
  const rows=data.periods.map(p=>{const row=document.createElement('tr'),label=document.createElement('th');label.scope='row';label.textContent=p.label;const dates=document.createElement('small');dates.textContent=p.start+' – '+p.end;label.append(dates);row.append(label);
  for(const {key} of data.columns){if(!Number.isSafeInteger(p[key])||p[key]<0)throw Error();const cell=document.createElement('td');cell.textContent=fmt.format(p[key]);row.append(cell);}return row;});
+ const milestone=document.getElementById('best-week'),record=data.best_week;
+ milestone.hidden=!record;
+ if(record){
+   if(record.quantity!==null&&(!Number.isSafeInteger(record.quantity)||record.quantity<0))throw Error();
+   milestone.textContent=record.quantity===null?'Our best week · '+record.label+' · Waiting for a completed week with recorded results':(record.new_record?'🏆 New weekly record! ':'🏆 Our best week: ')+fmt.format(record.quantity)+' pieces · '+record.label+' · '+record.start+' – '+record.end+(record.new_record?' · This week so far':'');
+ }
  document.getElementById('metric-headings').replaceChildren(...headings);
  document.getElementById('metric-definitions').textContent='Pieces · Stock receipts are not shipments. Produced pieces may later enter stock. Total shipped includes both shipment categories.';
  document.body.classList.toggle('four-metrics',data.columns.length===4);
