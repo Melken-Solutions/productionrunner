@@ -1,6 +1,6 @@
 # Partial production and shipment after a job starts
 
-A planner or admin opens the job's Progress/overview, expands **Need to finish or ship part of this job?**, and selects **Allow partial production & shipping**. No new order is required. The approval is recorded on this job; it does not change the saved part template or original required date.
+A planner or admin selects **Edit ship quantities & dates** in the job overview. The editor starts with the remaining quantity. Keep one shipment and change its date to reschedule that quantity without changing production tracking. Add smaller shipment quantities and dates for the entire remaining balance, then select **Save delivery plan**. Multiple shipments automatically enable partial production in the same transaction—no separate switch. Existing serial and stock workflows retain their identities. The revised schedule may extend past the original request date; the original required date remains preserved and the new commitment is audited separately. No order or template is recreated.
 
 At a station, **Pieces ready for the next step** accepts the quantity completed now. Only those pieces advance; the rest remain at the current operation. A running quantity session stays with the remaining pieces. The next station can work on the released quantity. Confirming the last pieces finishes the session. Keep each generated traveler with its physical pieces.
 

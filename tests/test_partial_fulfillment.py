@@ -84,3 +84,52 @@ def test_partials_stale_version_and_tenant_access(app):
     runner=app.test_cli_runner();assert runner.invoke(args=['add-tenant','beta','--name','Beta']).exit_code==0
     assert runner.invoke(args=['set-membership','planner','--tenant','beta','--roles','planner']).exit_code==0
     sign_in(c,'planner',tenant='beta');assert enable(app,c,tid).status_code==404
+
+
+def schedule(app,c,tid,quantities,dates):
+    return post(c,f'/tickets/{tid}/delivery-schedule',version=tv(app,tid),delivery_mode='staged',shipment_quantity=quantities,shipment_date=dates,reason='Adjust delivery commitments')
+
+
+def test_schedule_automatically_enables_started_batch_and_keeps_history(app):
+    c,path=prepared(app);tid=path.split('/')[-1]
+    sign_in(c,'operator');op=rows(app,'SELECT * FROM operations ORDER BY sequence')[0]
+    assert post(c,path+'/complete',version=tv(app,tid),operation_id=str(op['id']),confirm='yes').status_code==302
+    sign_in(c,'planner')
+    assert schedule(app,c,tid,['1','1'],['2030-01-01','2030-01-02']).status_code==302
+    assert len(rows(app,'SELECT * FROM production_lots'))==1
+    assert rows(app,'SELECT actor_id FROM unit_completions')[0][0]==rows(app,'SELECT completed_by FROM operations WHERE id=?',(op['id'],))[0][0]
+    assert len(rows(app,"SELECT * FROM events WHERE action='partial_fulfillment_enabled'"))==1
+    from test_shipment_targets import target
+    assert target(app,tid)['quantity']==1
+
+
+def test_single_shipment_date_change_does_not_convert_and_invalid_is_atomic(app):
+    c,path=prepared(app);tid=path.split('/')[-1]
+    assert schedule(app,c,tid,['2'],['2030-01-02']).status_code==302
+    assert not rows(app,'SELECT * FROM production_lots')
+    before=tv(app,tid)
+    assert schedule(app,c,tid,['1','2'],['2030-01-01','2030-01-02']).status_code==400
+    assert tv(app,tid)==before and not rows(app,'SELECT * FROM production_lots')
+    from test_shipment_targets import target
+    assert target(app,tid)['ship_date']=='2030-01-02'
+
+
+def test_schedule_conversion_blocker_rolls_back_schedule(app):
+    from test_work_tracking import setup as timed,act
+    c,tid,code,ops=timed(app)
+    assert act(app,c,code,'start').status_code==302
+    sign_in(c,'planner');before=tv(app,tid)
+    response=schedule(app,c,tid,['1','1'],['2030-01-01','2030-01-02'])
+    assert response.status_code==409 and b'Stop the open batch' in response.data
+    assert tv(app,tid)==before
+    assert not rows(app,"SELECT * FROM events WHERE action='delivery_schedule_saved'")
+    assert not rows(app,'SELECT * FROM production_lots')
+
+
+def test_existing_lot_schedule_enables_partial_without_separate_action(app):
+    c,tid,units,ops=setup(app,size=100,total=100)
+    assert schedule(app,c,tid,['30','70'],['2030-01-01','2030-01-02']).status_code==302
+    assert len(rows(app,"SELECT * FROM events WHERE action='partial_fulfillment_enabled'"))==1
+    assert len(rows(app,'SELECT * FROM production_lots'))==1
+    page=c.get(f'/tickets/{tid}/delivery')
+    assert b'Save delivery plan' in page.data and b'Enable production lots' not in page.data

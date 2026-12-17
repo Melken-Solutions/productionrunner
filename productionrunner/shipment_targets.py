@@ -37,6 +37,18 @@ def target_for(conn, tenant, ticket):
     return target
 
 
+def prepare_partials(conn,tenant,ticket,event):
+    """Schedule changes and quantity tracking are one atomic change."""
+    from .partial_fulfillment import enable
+    from .lots import enabled as lots_enabled
+    from .stock_orders import info as stock_info
+    # Individual serials and accepted whole batches already ship by quantity.
+    # Stock fulfillment has its own picking workflow and needs no production conversion.
+    if ticket['tracking']!='batch' or stock_info(conn,tenant,ticket['id']):return
+    if ticket['state']=='accepted' and not lots_enabled(conn,tenant,ticket['id']):return
+    enable(conn,tenant,ticket,event)
+
+
 def register(app, db, roles_required, lock_ticket, event):
     @app.context_processor
     def context():
@@ -54,8 +66,6 @@ def register(app, db, roles_required, lock_ticket, event):
             state = progress(db(), g.tenant['id'], ticket)
             if state['closed']:
                 abort(409, 'This order has already departed in full.')
-            if not state['serial']:
-                abort(409, 'Enable production lots before planning staged shipments.')
             try:
                 amount = int(request.form.get('quantity', ''))
                 ship_date = date.fromisoformat(request.form.get('ship_date', '')).isoformat()
@@ -66,6 +76,8 @@ def register(app, db, roles_required, lock_ticket, event):
             reason = request.form.get('reason', '').strip()
             if not 1 <= len(reason) <= 1000:
                 abort(400, 'Choose a reason for this shipment target.')
+            if amount < state['remaining']:
+                prepare_partials(db(),g.tenant['id'],ticket,event)
             event(ticket_id, 'shipment_target_set', json.dumps(dict(quantity=amount, ship_date=ship_date, departed_at_start=state['departed'], reason=reason)))
             db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?', (g.tenant['id'], ticket_id))
         return redirect(url_for('delivery_detail', ticket_id=ticket_id))
@@ -77,15 +89,20 @@ def register(app, db, roles_required, lock_ticket, event):
             ticket=lock_ticket(ticket_id)
             actor(db(),g.tenant['id'],g.user['id'],('planner','admin'))
             state=progress(db(),g.tenant['id'],ticket)
-            if state['closed'] or not state['serial']:
-                abort(409,'An open order with production lots or serial units is required.')
-            req=db().execute('SELECT required_date FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],ticket_id)).fetchone()
-            schedule=parse_schedule(request.form,state['remaining'],req['required_date'] if req else '',complete=True)
+            from .production_controls import require_active
+            require_active(db(),g.tenant['id'],ticket_id)
+            if state['closed']:
+                abort(409,'This order has already departed in full.')
+            # A revised shipping commitment may be later than the original request.
+            # Keep that original required date as history; audit the new schedule separately.
+            schedule=parse_schedule(request.form,state['remaining'],complete=True)
             if schedule['mode']!='staged':
                 abort(400,'Provide the remaining shipment quantities and dates.')
             reason=request.form.get('reason','').strip()
             if not 1<=len(reason)<=1000:
                 abort(400,'Choose a reason for changing the delivery schedule.')
+            if len(schedule['shipments'])>1:
+                prepare_partials(db(),g.tenant['id'],ticket,event)
             event(ticket_id,'delivery_schedule_saved',json.dumps(dict(schedule,departed_at_start=state['departed'],reason=reason)))
             db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id))
         return redirect(url_for('delivery_detail',ticket_id=ticket_id))

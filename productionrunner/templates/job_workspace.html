@@ -16,6 +16,7 @@
     {% if not workspace.stock %}<a href="{{ url_for('job_plan_detail',ticket_id=ticket.id) }}">Plan &amp; route</a>{% endif %}
     {% set workspace_drawing=drawing_for(ticket) %}{% if workspace_drawing %}<a href="{{ url_for('part_detail',part_id=workspace_drawing.id) }}">Drawing &amp; DXF</a>{% endif %}
     <a href="{{ url_for('delivery_detail',ticket_id=ticket.id) }}">Packing &amp; shipping</a>
+    {% if 'planner' in g.roles or 'admin' in g.roles %}<a class="button secondary" href="{{ url_for('delivery_detail',ticket_id=ticket.id) }}#shipment-plan">Edit ship quantities &amp; dates</a>{% endif %}
     {% if outside_plans(ticket) %}<a href="{{ url_for('outside_detail',ticket_id=ticket.id) }}">Outside processing</a>{% endif %}
     {% if workspace.messages is not none %}<a href="{{ url_for('job_inbox',ticket=ticket.id) }}">Messages · {{ workspace.messages.open }} open{% if workspace.messages.unread %} · {{ workspace.messages.unread }} unread{% endif %}</a><a href="{{ url_for('new_job_message',ticket_id=ticket.id) }}">{{ 'Message floor' if 'planner' in g.roles or 'admin' in g.roles else 'Ask planning' }}</a>{% endif %}
   </nav>
