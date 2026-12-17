@@ -6,7 +6,7 @@
   {% if workspace.note %}<p role="status">{{ workspace.note }}</p>{% endif %}
   <p>Quality control: <strong>{{ quality_labels[quality_level(ticket.id)] }}</strong>{% if 'admin' in g.roles %} · <a href="{{ url_for('job_quality_control',ticket_id=ticket.id) }}">Change job QC</a>{% endif %}</p>
   <div class="job-metrics">
-    {% for key,label in [('ordered','Ordered'),('underway','Underway'),('inspection','Awaiting inspection'),('accepted','Ready to pack'),('packed','Packed'),('shipped','Shipped')] %}<div><strong data-job-quantity="{{ key }}">{{ workspace.summary[key] }}</strong><span>{{ label }}</span></div>{% endfor %}
+    {% for key,label in [('ordered','Ordered'),('underway','Underway'),('inspection','Awaiting inspection'),('accepted','Ready to pack'),('packed','Packed'),('shipped','Shipped')] %}<div><strong data-job-quantity="{{ key }}">{{ workspace.summary[key] }}</strong><span>{{ label }}</span></div>{% endfor %}{% if workspace.summary.get('stored') %}<div><strong>{{ workspace.summary.stored }}</strong><span>Received into stock</span></div>{% endif %}
     <div><strong data-job-quantity="remaining">{{ workspace.remaining }}</strong><span>Still owed</span></div>
   </div>
   <p>{{ workspace.summary.not_started }} {{ 'awaiting stock pick' if workspace.stock else 'not started' }} · {{ workspace.summary.held }} on hold. Underway counts traveler quantities with recorded work. Still owed includes all unshipped pieces.</p>

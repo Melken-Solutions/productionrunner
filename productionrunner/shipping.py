@@ -315,6 +315,8 @@ def register_shipping(app, db, roles_required, now, event):
                 elif ticket['state']!='accepted':abort(409,'Production must be accepted.')
                 from .lots import pending_checks
                 if pending_checks(db(),g.tenant['id'],tid,[u['id'] for u in units],'depart'):abort(409,'Complete business-system checkpoints for the selected lots before dispatch.')
+                from .inventory import guard_departure as guard_inventory_departure
+                guard_inventory_departure(db(),g.tenant['id'],tid,quantity)
                 serials=[u['serial'] for u in units]
                 rec=db().execute('INSERT INTO fulfillment_records(tenant_id,ticket_id,kind,quantity,destination,reference,method,notes,serials,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(g.tenant['id'],tid,'depart',quantity,load['destination_name']+' — '+load['destination_address'],load['reference'],'external',notes,json.dumps(serials),g.user['id'],now()))
                 db().execute('INSERT INTO shipping_departures(tenant_id,load_id,ticket_id,record_id) VALUES(?,?,?,?)',(g.tenant['id'],lid,tid,rec.lastrowid))

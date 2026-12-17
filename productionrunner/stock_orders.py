@@ -38,6 +38,8 @@ def register(app,db,roles_required,now,lock_ticket):
             variant=collect(db(),g.tenant['id'],ticket,form)
             if not variant:abort(400,'Choose the finish of the approved stock being picked.')
             apply_finish(db(),g.tenant['id'],g.user['id'],ticket['id'],variant,now())
+        from .inventory import guard_reservation
+        guard_reservation(db(),g.tenant['id'],ticket['id'])
         if any(form.get(key)!='yes' for key in ('identity','quantity','condition')):abort(400,'Verify part/revision, full quantity, and approved undamaged stock. Segregate discrepancies and ask your planner before packing.')
         db().execute("UPDATE tickets SET state='accepted',version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],ticket['id']))
         db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(g.tenant['id'],ticket['id'],g.user['id'],'stock_pick_verified',json.dumps(dict(quantity=ticket['quantity'],part_revision_verified=True,approved_condition_verified=True,manufactured=False,variant=variant)),now()))
@@ -50,7 +52,17 @@ def register(app,db,roles_required,now,lock_ticket):
             from .stock_finishes import library, choices
             stock_library=library(db(),g.tenant['id'])
             stock_choices={p['id']:choices(stock_library,p['id']) for p in db().execute('SELECT id FROM part_revisions WHERE tenant_id=?',(g.tenant['id'],))}
-            return render_template('stock_new.html',stock_choices=stock_choices,parts=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? AND id NOT IN (SELECT part_id FROM part_catalog_controls WHERE archived=1) ORDER BY pn,revision',(g.tenant['id'],)).fetchall(),sources=SOURCES,stations=db().execute('SELECT * FROM stations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall(),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall())
+            from .inventory import snapshot,finish_key
+            inventory=snapshot(db(),g.tenant['id'])
+            if inventory['enabled']:
+                balances={r['key']:r for r in inventory['rows']}
+                for part in db().execute('SELECT id,pn,revision FROM part_revisions WHERE tenant_id=?',(g.tenant['id'],)):
+                    options=stock_choices[part['id']];options['inventory']=True
+                    options['available']=balances.get(json.dumps((part['pn'],part['revision'],'')),{}).get('available',0)
+                    for option in options['options']:
+                        key=json.dumps((part['pn'],part['revision'],finish_key(option)[0]))
+                        option['available']=balances.get(key,{}).get('available',0)
+            return render_template('stock_new.html' ,stock_choices=stock_choices,parts=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? AND id NOT IN (SELECT part_id FROM part_catalog_controls WHERE archived=1) ORDER BY pn,revision',(g.tenant['id'],)).fetchall(),sources=SOURCES,stations=db().execute('SELECT * FROM stations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall(),destinations=db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],)).fetchall())
         token=request.form.get('token')
         if not token or token!=session.get('stock_token'):abort(409,'Reload the stock request before submitting.')
         from .stock_requests import parse_request, create_request
@@ -137,6 +149,8 @@ def register(app,db,roles_required,now,lock_ticket):
             if not variant:abort(400,'Choose an approved finish for this part.')
             before=part_variants.jobs(db(),g.tenant['id']).get(ticket_id)
             apply_finish(db(),g.tenant['id'],g.user['id'],ticket_id,variant,now())
+            from .inventory import guard_reservation
+            guard_reservation(db(),g.tenant['id'],ticket_id)
             db().execute("UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],ticket_id))
             db().execute("INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,'stock_finish_changed',?,?)",
                          (g.tenant['id'],ticket_id,g.user['id'],json.dumps(dict(before=before,after=variant,reason='Planner corrected finish before stock picking')),now()))

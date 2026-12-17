@@ -254,6 +254,8 @@ def create_app(config=None):
     register_pack_groups(app, db, roles_required, now, event)
     from .group_fulfillment import register as register_group_fulfillment
     register_group_fulfillment(app,db,roles_required,now,event)
+    from .inventory import register as register_inventory
+    register_inventory(app,db,roles_required,now)
     from .quality_levels import register as register_quality_levels
     register_quality_levels(app,db,roles_required,now,lock_ticket,event)
     from .inspection_policy import register as register_inspection_policy

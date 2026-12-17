@@ -55,7 +55,7 @@ def test_activity_settings_and_progress_flags(app):
     page=c.get('/tv/board').data;assert b'id="pinned-job"' in page
 
 
-def test_bulk_delivery_progress_matches_ledger_with_three_queries(app):
+def test_bulk_delivery_progress_matches_ledger_with_four_queries(app):
     from productionrunner.database import connect
     from productionrunner.fulfillment import progress,progress_many
     c,tid,units,ops=setup(app,total=100,size=50)
@@ -70,9 +70,9 @@ def test_bulk_delivery_progress_matches_ledger_with_three_queries(app):
         expected={t['id']:progress(conn,1,t) for t in tickets}
         measured=CountReads(conn)
         assert progress_many(measured,1,tickets)==expected
-        assert measured.count==3
+        assert measured.count==4
         # Empty queues make no reads; another tenant has no matching ledger data.
         assert progress_many(measured,1,[])=={}
-        assert measured.count==3
+        assert measured.count==4
         foreign=progress_many(conn,2,tickets)
         assert all(p['departed']==0 and p['packed']==0 for p in foreign.values())

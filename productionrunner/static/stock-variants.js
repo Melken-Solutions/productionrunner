@@ -7,15 +7,16 @@
     function update() {
       const data=rows[choice.value]||{options:[],required:false};
       select.replaceChildren(new Option(!choice.value?'Choose a part first':data.required?'Choose finish / variant':'No finish specified / as stocked',''));
-      data.options.forEach(v=>{const option=new Option(v.choice_label,v.id);option.dataset.version=v.version;select.add(option);});
+      data.options.forEach(v=>{const option=new Option(v.choice_label+(data.inventory?' · '+v.available+' available':''),v.id);option.dataset.version=v.version;select.add(option);});
       select.required=data.required;
       select.value=data.default_id||'';
       version.value=select.selectedOptions[0]?.dataset.version||'';
     }
-    choice.addEventListener('change',update);
+    function availability(){const data=rows[choice.value];let note=line.querySelector('[data-inventory-available]');if(!data?.inventory){if(note)note.remove();return;}if(!note){note=document.createElement('p');note.dataset.inventoryAvailable='';line.append(note);}const amount=select.value?data.options.find(v=>v.id===select.value)?.available:data.available;note.textContent=`${amount??0} pieces available in Main stock. Availability is checked again when saving.`;}
+    choice.addEventListener('change',()=>{update();availability();});select.addEventListener('change',availability);
     select.addEventListener('change',()=>{version.value=select.selectedOptions[0]?.dataset.version||'';});
     line.querySelector('[data-remove-line]').addEventListener('click',()=>{line.remove();sync();});
-    update();
+    update();availability();
   }
   function sync() {
     const lines=[...container.children],multiple=lines.length>1;

@@ -147,6 +147,8 @@ def create_request(conn, tenant, user, order, now):
             conn.execute('INSERT INTO shipping_plans VALUES(?,?,?,?,?,?,?,?)', (tenant, tid, dest['id'], purpose, method, owner, source, reference))
             conn.execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)', (tenant, tid, user['id'], 'shipping_plan_saved', json.dumps(dict(destination_id=dest['id'], purpose=purpose, method=method, label_owner=owner, reason='Stock shipment planning')), stamp))
         created.append(dict(ticket_id=tid, quantity=quantity, baseline=0))
+    from .inventory import guard_reservation
+    for entry in created:guard_reservation(conn,tenant,entry['ticket_id'])
     if batch_id:
         group = dict(name=reference[:120], destination_id=dest['id'], method=method, label_owner=owner, members=created)
         from .pack_groups import save_group

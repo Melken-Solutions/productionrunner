@@ -181,6 +181,8 @@ def register(app,db,roles_required,now,lock_ticket,event):
             if db().execute('SELECT 1 FROM fulfillment_unit_entries WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchone():abort(409,'Packed or dispatched lots cannot be changed here.')
             if db().execute('SELECT 1 FROM rework_cases WHERE tenant_id=? AND unit_id=?',(g.tenant['id'],unit_id)).fetchone():abort(409,'This lot has a rework case; complete its controlled disposition first.')
             action=request.form.get('action')
+            from .inventory import stored_units
+            if unit_id in stored_units(db(),g.tenant['id']):abort(409,'This production has been released to shelf stock. Use Inventory adjustments for stock corrections; preserve its production history.')
             detail=dict(lot=unit['serial'],quantity=lot['quantity'],reason=why)
             if action in ('split','scrap'):
                 if any(unit_id in json.loads(r['unit_ids']) for r in db().execute('SELECT unit_ids FROM outside_moves WHERE tenant_id=? AND ticket_id=?',(g.tenant['id'],unit['ticket_id']))):abort(409,'A lot with vendor custody history cannot be split or scrapped here. Keep its receiving records intact.')

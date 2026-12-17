@@ -1,0 +1,5 @@
+(()=>{document.getElementById('inventory-search')?.addEventListener('input',e=>{const q=e.target.value.toLowerCase().trim();for(const r of document.querySelectorAll('[data-inventory-row]'))r.hidden=!r.textContent.toLowerCase().includes(q);});const form=document.getElementById('inventory-adjust');if(!form)return;
+const choices=JSON.parse(document.getElementById('inventory-choices').textContent);
+const part=form.elements.part_id,finish=form.elements.variant_id,version=form.elements.variant_version;
+function update(){const data=choices[part.value]||{options:[],required:false};finish.replaceChildren(new Option('Unspecified / no finish',''));for(const v of data.options){const o=new Option(v.label,v.id);o.dataset.version=v.version;finish.add(o);}finish.required=data.required;finish.value=data.default_id||'';version.value=finish.selectedOptions[0]?.dataset.version||'';}
+part.addEventListener('change',update);finish.addEventListener('change',()=>version.value=finish.selectedOptions[0]?.dataset.version||'');update();})();
