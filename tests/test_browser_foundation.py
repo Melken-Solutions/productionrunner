@@ -527,3 +527,18 @@ def test_management_role_browser_navigation(app):
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_partial_fulfillment_tablet(app):
+    from test_lots import setup,accept
+    c,tid,units,ops=setup(app,total=100,size=100)
+    accept(app,c,units[0]['id'],ops)
+    sign_in(c,'planner');planner=c.get_cookie('session').value
+    sign_in(c,'operator');operator=c.get_cookie('session').value
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/partial_fulfillment.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',planner=planner,operator=operator,tid=tid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()

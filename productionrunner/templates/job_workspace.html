@@ -19,4 +19,4 @@
     {% if outside_plans(ticket) %}<a href="{{ url_for('outside_detail',ticket_id=ticket.id) }}">Outside processing</a>{% endif %}
     {% if workspace.messages is not none %}<a href="{{ url_for('job_inbox',ticket=ticket.id) }}">Messages · {{ workspace.messages.open }} open{% if workspace.messages.unread %} · {{ workspace.messages.unread }} unread{% endif %}</a><a href="{{ url_for('new_job_message',ticket_id=ticket.id) }}">{{ 'Message floor' if 'planner' in g.roles or 'admin' in g.roles else 'Ask planning' }}</a>{% endif %}
   </nav>
-{% include 'pack_group_banner.html' %}</section>
+{% include 'pack_group_banner.html' %}{% include 'partial_fulfillment.html' %}</section>

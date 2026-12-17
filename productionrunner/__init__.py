@@ -186,6 +186,8 @@ def create_app(config=None):
     register_intake(app, db, roles_required, now)
     from .lots import register as register_lots
     register_lots(app,db,roles_required,now,lock_ticket,event)
+    from .partial_fulfillment import register as register_partials
+    register_partials(app,db,roles_required,lock_ticket,event)
     from .plan_templates import register as register_plan_templates
     register_plan_templates(app, db, roles_required, now)
     from .quantity_edit import register as register_quantity_edit

@@ -8,7 +8,8 @@ from .serials import update_unit_state
 
 def enabled(conn,tenant,tid):
     plan=current(conn,tenant,tid)
-    return bool(plan and plan['data'].get('overlap'))
+    from .partial_fulfillment import enabled as partials
+    return bool(plan and plan['data'].get('overlap')) or partials(conn,tenant,tid)
 
 
 def register(app,db,roles_required,now,event):

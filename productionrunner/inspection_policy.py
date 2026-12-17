@@ -86,6 +86,8 @@ def touch_evidence(conn,tenant,tid):
 def contributors(conn,tenant,tid,unit=None):
     from .lots import ancestors
     ids={unit,*ancestors(conn,tenant,unit)} if unit else {r['unit_id'] for r in conn.execute('SELECT unit_id FROM lot_batch_sources WHERE tenant_id=? AND ticket_id=?',(tenant,tid))}
+    from .partial_fulfillment import converted
+    if unit and converted(conn,tenant,tid):ids.add(None)
     actors=set()
     for row in conn.execute('SELECT unit_id,actor_id FROM unit_completions WHERE tenant_id=? AND ticket_id=?',(tenant,tid)):
         if row['unit_id'] in ids:actors.add(row['actor_id'])

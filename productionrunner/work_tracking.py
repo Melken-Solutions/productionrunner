@@ -33,6 +33,8 @@ def open_sessions(conn,tenant):
 
 def contributed(conn,tenant,tid,uid,user):
     from .lots import ancestors
+    from .partial_fulfillment import converted
+    if uid and converted(conn,tenant,tid) and contributed(conn,tenant,tid,None,user):return True
     if uid is None:
         sources=conn.execute('SELECT unit_id FROM lot_batch_sources WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchall()
         for source in sources:
