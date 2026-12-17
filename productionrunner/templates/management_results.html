@@ -11,7 +11,7 @@
 <label>Fulfillment<select name="fulfillment" aria-label="Fulfillment"><option value="">Production &amp; stock</option>{% for key,label in methods.items() %}<option value="{{ key }}" {% if config.filters.fulfillment==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <label>Part number<input name="pn" list="mr-parts" value="{{ config.filters.pn }}" placeholder="All parts; type to find"><datalist id="mr-parts">{% for pn in data.parts %}<option value="{{ pn }}">{% endfor %}</datalist></label>
 <label>Time zone<input name="tz" value="{{ config.zone }}" required></label>
-<div class="mr-actions"><button>Apply filters</button><button name="format" value="csv" class="secondary">Export job totals</button><a href="{{ url_for('management_results') }}">Reset</a></div>
+<div class="mr-actions"><button>Apply filters</button><button name="format" value="csv" class="secondary">Export CSV</button><button name="format" value="xlsx" class="secondary">Export Excel</button><button name="format" value="pdf" class="secondary">Export PDF</button><a href="{{ url_for('management_results') }}">Reset</a></div>
 </form>
 <div id="mr-content" data-feed="{{ url_for('management_results_data') }}" data-generated="{{ data.generated_at }}">{% include 'management_results_content.html' %}</div>
 <script src="{{ url_for('static',filename='management-results.js') }}" defer></script>

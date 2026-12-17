@@ -1,6 +1,4 @@
 """Decision-oriented results, using the same completion/departure evidence as the TV."""
-import csv
-import io
 import json
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -182,13 +180,12 @@ def register(app,db,roles_required):
     @roles_required('admin','management')
     def management_results():
         config,data=report()
-        if request.args.get('format')=='csv':
-            stream=io.StringIO();writer=csv.writer(stream)
-            writer.writerow(['Job','PN','Revision','Part type (current catalog)','Request source','Fulfillment','Source reference','Produced in period','Shipped in period','Shipped from stock in period','Still owed now','Cancelled','Period from','Period through','Timezone','Snapshot UTC'])
-            def safe(v):
-                value=str(v);return "'"+value if value.lstrip().startswith(('=','+','-','@')) else value
-            for t in data['jobs']:writer.writerow([safe(v) for v in (t['id'],t['pn'],t['revision'],t['part_type'],t['source'],t['fulfillment'],t['source_reference'] or '',t['produced'],t['shipped'],t['inventory'],t['remaining'],t['cancelled'],config['start'],config['through'],config['zone'],data['generated_at'])])
-            return Response(stream.getvalue(),mimetype='text/csv',headers={'Content-Disposition':'attachment; filename=management-results.csv','Cache-Control':'no-store'})
+        export_format=request.args.get('format','')
+        if export_format:
+            if export_format not in {'csv','xlsx','pdf'}:
+                abort(400,'Choose CSV, Excel or PDF.')
+            from .management_exports import export
+            return export(config,data,g.tenant['name'],export_format)
         return render_template('management_results.html',config=config,data=data,periods=PERIODS,sources=SOURCES,kinds=KINDS,methods=METHODS),200,{'Cache-Control':'no-store'}
 
     @app.get('/management/results/data')

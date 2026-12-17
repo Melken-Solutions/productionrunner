@@ -23,7 +23,7 @@ Lot scrap is only explicitly authorized lot-scrap piece counts, not offcuts or s
 
 ## Detail and export
 
-Part and open-job tables display up to 100 rows to keep the page usable. Filter by part number for detail. **Export job totals** downloads all matching jobs with production, shipping, stock shipping and current outstanding quantities, filter period, time zone and snapshot timestamp. CSV text is spreadsheet-formula escaped. Daily totals, job evidence and metric definitions are expandable.
+Part and open-job tables display up to 100 rows to keep the page usable. Filter by part number for detail. **Export CSV**, **Export Excel**, and **Export PDF** download all matching jobs with production, shipping, stock shipping and current outstanding quantities, filter period, time zone and snapshot timestamp. CSV and Excel text is spreadsheet-formula escaped. Excel keeps quantities numeric and includes report details, frozen headings and filters. PDF uses a landscape layout with repeating headings, page numbers and quantity totals. Exports use the selected form filters and a fresh snapshot; current outstanding balances are distinct from activity within the reporting period. Daily totals, job evidence and metric definitions are expandable.
 
 ## Access and implementation
 

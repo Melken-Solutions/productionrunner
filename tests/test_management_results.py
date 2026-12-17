@@ -137,3 +137,27 @@ def test_quality_failures_and_open_rework(app):
     data=result(app)
     assert data['failures']==1 and data['rework']==1
     assert data['totals']['produced']==0
+
+
+def test_excel_pdf_exports_filters_and_safe_cells(app):
+    import io
+    from openpyxl import load_workbook
+    from test_stock_orders import create
+    c=app.test_client();create(app,c,source='smartsheet',source_reference='=unsafe')
+    tid=rows(app,'SELECT id FROM tickets')[0][0]
+    sign_in(c,'admin')
+    response=c.get('/management/results?period=year&source=smartsheet&format=xlsx')
+    assert response.status_code==200 and response.headers['Cache-Control']=='no-store'
+    wb=load_workbook(io.BytesIO(response.data));ws=wb['Job totals']
+    assert ws['A2'].value==tid and ws['G2'].value=="'=unsafe" and ws['G2'].data_type=='s'
+    assert isinstance(ws['K2'].value,int) and ws.freeze_panes=='C2'
+    empty=load_workbook(io.BytesIO(c.get('/management/results?period=year&source=erp&format=xlsx').data))
+    assert empty['Job totals'].max_row==1
+    pdf=c.get('/management/results?period=year&source=smartsheet&format=pdf')
+    assert pdf.status_code==200 and pdf.data.startswith(b'%PDF-')
+    assert pdf.mimetype=='application/pdf' and 'attachment;' in pdf.headers['Content-Disposition']
+    assert c.get('/management/results?format=invalid').status_code==400
+    for role in ('planner','operator','viewer'):
+        sign_in(c,role)
+        for fmt in ('xlsx','pdf'):
+            assert c.get('/management/results?format='+fmt).status_code==403
