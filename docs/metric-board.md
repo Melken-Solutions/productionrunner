@@ -13,3 +13,9 @@ Weeks start Monday. Current periods are totals so far, not projections or compar
 The aggregate board shows no names, customer addresses or individual job details. It refreshes every 15 seconds, displays the last successful update, marks failed requests Reconnecting, and marks data older than 45 seconds Stale. Retained values are labeled saved results. Portrait and landscape layouts show all five periods without pagination. Full screen uses the browser's full-screen facility.
 
 No employee rankings, targets or inferred productivity scores are included. Counts depend on recording acceptance and physical departure promptly.
+
+## Organization settings
+
+Organization Admin → Team Results board lets admins choose one to four columns and one or more time periods. Settings are organization-wide, audited, and picked up by TVs on the next refresh. Screen users cannot change them. Organizations with Inventory enabled initially see Total produced, Received into local stock, Shipped from stock, and Total shipped; saved choices take precedence.
+
+Received into local stock counts finished-production inventory-release records on their actual receipt date, including manual shelf-stock receipts and audited corrections. It is not another production completion or a physical shipment. Opening counts and inventory adjustments are excluded. Shipped from production and Shipped from stock are separate categories; Total shipped is their sum. Production and inventory receipts may overlap, and should not be added together.

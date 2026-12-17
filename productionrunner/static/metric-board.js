@@ -9,9 +9,14 @@
  if(response.redirected||response.status===401||response.status===403){document.getElementById('metric-periods').replaceChildren();location.replace(version?'/tv/setup':'/login');return;}
  if(!response.ok)throw Error();const data=await response.json();
  if(data.redirect || (version&&data.device&&String(data.device.version)!==version)){location.replace('/tv/board');return;}
- if(!Array.isArray(data.periods)||data.periods.length!==5)throw Error();
+ if(!Array.isArray(data.periods)||!data.periods.length||data.periods.length>5||!Array.isArray(data.columns)||!data.columns.length||data.columns.length>4)throw Error();
+ const headings=[document.createElement('th')];headings[0].scope='col';headings[0].textContent='Period';
+ for(const col of data.columns){const th=document.createElement('th');th.scope='col';th.textContent=col.label;headings.push(th);}
  const rows=data.periods.map(p=>{const row=document.createElement('tr'),label=document.createElement('th');label.scope='row';label.textContent=p.label;const dates=document.createElement('small');dates.textContent=p.start+' – '+p.end;label.append(dates);row.append(label);
- for(const key of ['produced','stock','shipped']){if(!Number.isSafeInteger(p[key])||p[key]<0)throw Error();const cell=document.createElement('td');cell.textContent=fmt.format(p[key]);row.append(cell);}return row;});
+ for(const {key} of data.columns){if(!Number.isSafeInteger(p[key])||p[key]<0)throw Error();const cell=document.createElement('td');cell.textContent=fmt.format(p[key]);row.append(cell);}return row;});
+ document.getElementById('metric-headings').replaceChildren(...headings);
+ document.getElementById('metric-definitions').textContent='Pieces · Stock receipts are not shipments. Produced pieces may later enter stock. Total shipped includes both shipment categories.';
+ document.body.classList.toggle('four-metrics',data.columns.length===4);
  document.getElementById('metric-periods').replaceChildren(...rows);success=performance.now();updated=new Date(data.generated_at).toLocaleTimeString();document.body.classList.remove('stale');status.textContent='LIVE · Updated '+updated+' · Refreshes every 15 seconds';
  document.getElementById('period-note').textContent='Weeks start Monday · Current periods are totals so far · '+data.timezone;
  }catch{document.body.classList.add('stale');status.textContent=success?'RECONNECTING · Last updated '+updated+' · Showing saved results':'Results unavailable · Retrying automatically';}
