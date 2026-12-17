@@ -3,6 +3,7 @@ import json
 from flask import abort,g,request,render_template,redirect,url_for
 from .intake import actor
 from .dispatch import released,assignment
+from .local_stock import stages
 
 STAGES=('inspection','packing','shipping')
 
@@ -65,7 +66,7 @@ def release_check(conn,tenant,ticket,event,form=None):
     p=current(conn,tenant,ticket['id'])
     if not p:abort(409,'Complete the Job Plan before releasing production.')
     if form.get('plan_review')!='yes':abort(400,'Confirm the complete Job Plan, document revisions and material before release.')
-    for stage in STAGES:
+    for stage in stages(conn,tenant,tid=ticket['id']):
         station=conn.execute('SELECT * FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,p['data'][stage]['station_id'])).fetchone()
         if not station or station['name']!=p['data'][stage]['station_name']:abort(409,'A final-stage station changed. Save and review the Job Plan again.')
     from .parts import ticket_drawing
@@ -84,7 +85,7 @@ def release_check(conn,tenant,ticket,event,form=None):
 def station_in_use(conn,tenant,station):
     from .fulfillment import progress
     tickets=conn.execute("SELECT t.* FROM tickets t WHERE t.tenant_id=? AND EXISTS(SELECT 1 FROM job_plans p WHERE p.tenant_id=t.tenant_id AND p.ticket_id=t.id) AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id)",(tenant,)).fetchall()
-    return any(any(current(conn,tenant,t['id'])['data'][stage]['station_id']==station for stage in STAGES) and not progress(conn,tenant,t)['closed'] for t in tickets)
+    return any(any(current(conn,tenant,t['id'])['data'][stage]['station_id']==station for stage in stages(conn,tenant,tid=t['id'])) and not progress(conn,tenant,t)['closed'] for t in tickets)
 
 
 def register_job_plan(app,db,roles_required,now,lock_ticket,event):
@@ -113,6 +114,9 @@ def register_job_plan(app,db,roles_required,now,lock_ticket,event):
                     if outside and first:abort(400,'Use vendor return inspection for outside work, not internal first-piece approval.')
                     data['operations'][str(op['id'])]=dict(criteria=criteria,first_piece=first)
                 for stage in STAGES:
+                    if stage not in stages(db(),g.tenant['id'],tid=ticket_id):
+                        data[stage]=dict(station_id=0,station_name='',criteria='')
+                        continue
                     station=db().execute('SELECT * FROM stations WHERE tenant_id=? AND id=? AND active=1',(g.tenant['id'],request.form.get(stage+'_station'))).fetchone()
                     criteria=request.form.get(stage+'_criteria','').strip()
                     if not station or not 1<=len(criteria)<=2000:abort(400,'Choose an active station and instructions/acceptance criteria for inspection, packing and shipping.')

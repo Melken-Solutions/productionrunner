@@ -35,3 +35,8 @@ Historical jobs are not automatically converted or backfilled.
 Each organization configures source delivery defaults under ERP & demand settings → When the request source is. Choose **Warehouse**, **Customer / other recipient**, or **Planner chooses** for each source. There is no global ERP or Smartsheet delivery assumption; unconfigured sources require the planner to choose. Planners may change the delivery type for exceptions, such as an ERP order going directly to a customer. Changing the source clears the previous delivery selection to avoid carrying a warehouse into a customer order.
 
 Under Organization Admin → Shipping setup, classify each destination as Warehouse or Customer / other recipient, either when adding it or with Save type. The configured local inventory destination is always a warehouse. Existing unclassified destinations remain customer/other until an admin classifies them; warehouse status is never inferred from its name. For FLM/Plano, mark Plano as Warehouse and configure FLM as the Local inventory destination. Only FLM receipts enter locally tracked stock.
+
+
+### Production to local stock
+
+Select the organization's configured Local Stock warehouse on the request. The job ends after production and its required quality acceptance, when accepted quantities are automatically received into available inventory. Packing and shipping stations/checks are not required for release and are hidden from the job's plan and workspace. Saved part templates can still carry delivery defaults for future customer orders; choosing local stock skips those stages for this request. Outside vendor return approval uses the local-stock job's inspection station. Other warehouses and customer destinations retain packing and shipping.

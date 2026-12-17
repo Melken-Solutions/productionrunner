@@ -9,6 +9,8 @@ from .stock_orders import info as stock_info
 
 def overview(conn, tenant, ticket, user, roles, station=None):
     tid=ticket['id'];roles=set(roles)
+    from .local_stock import job
+    local=(job(conn,tenant,tid) or {}).get('local')
     delivery=progress(conn,tenant,ticket)
     data=load(conn,tenant,[tid])[tid]
     summary=quantities(conn,tenant,ticket,delivery,data)
@@ -22,7 +24,7 @@ def overview(conn, tenant, ticket, user, roles, station=None):
     def action(label,endpoint,**args):
         result['action']=dict(label=label,url=url_for(endpoint,**args))
     def stage_here(stage):
-        return not station or not plan or plan['data'].get(stage,{}).get('station_id')==station
+        return not (local and stage in {'packing','shipping'}) and (not station or not plan or plan['data'].get(stage,{}).get('station_id')==station)
     def inspect(code,unit=None):
         from .inspection_policy import assessment
         if 'inspector' in roles and assessment(conn,tenant,tid,user,unit)['allowed']:

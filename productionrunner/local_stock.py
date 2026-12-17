@@ -110,3 +110,9 @@ def register(app,db,roles_required,now):
             if raw and not dest:abort(400,'Choose an active destination in this organization.')
             audit(db(),g.tenant['id'],g.user['id'],'local_stock_destination_saved',dict(destination_id=dest['id'] if dest else None),now())
         return redirect(url_for('shipping_admin'))
+
+
+def stages(conn,tenant,*,rid=None,tid=None):
+    """Local production ends at acceptance and automatic inventory receipt."""
+    choice=request_choice(conn,tenant,rid) if rid else job(conn,tenant,tid)
+    return ('inspection',) if choice and choice.get('local') else ('inspection','packing','shipping')

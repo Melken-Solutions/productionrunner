@@ -108,3 +108,29 @@ def test_browser_delivery_type_follows_source(app):
   r=subprocess.run(['node','tests/browser/delivery-types.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,warehouse=ids[1])),capture_output=True,text=True,timeout=60)
   assert r.returncode==0,r.stdout+r.stderr
  finally:server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+@pytest.mark.parametrize('local',[True,False])
+def test_local_stock_plan_needs_no_packing_or_shipping(app,local):
+ from test_request_job_plan import setup,payload
+ from test_intake import receive,decision,convert
+ from productionrunner.release_readiness import ticket_checks
+ c,plan=setup(app);ids=destinations(app,c);assert enable(app).status_code==302
+ for stage in ('packing','shipping'):plan[stage]=dict(station_id=0,criteria='')
+ sign_in(c,'planner')
+ r=receive(c,delivery_destination_id=str(ids[0 if local else 1]),**payload(plan))
+ assert r.status_code==302,r.data
+ rid=r.location.split('/')[-1]
+ r=decision(app,c,rid)
+ assert r.status_code==(302 if local else 409),r.data
+ if not local:return
+ r=convert(app,c,rid);assert r.status_code==302,r.data
+ tid=r.location.split('/')[-1]
+ for path in (f'/tickets/{tid}',f'/tickets/{tid}/plan'):
+  page=c.get(path);assert page.status_code==200,page.data
+  assert b'name="packing_station"' not in page.data
+  assert b'Pack with related jobs' not in page.data
+  assert b'Packing, ERP checkpoints' not in page.data
+ with app.test_request_context(),connect(app.config['DATABASE']) as db:
+  checks=ticket_checks(db,1,db.execute('SELECT * FROM tickets WHERE id=?',(tid,)).fetchone())
+  assert not any(x['label'].startswith(('Packing station','Shipping station')) for x in checks)

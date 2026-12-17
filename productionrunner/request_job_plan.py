@@ -1,6 +1,7 @@
 """Plan the ordered work at intake and snapshot it into the JobRunner."""
 import json
 from flask import abort
+from .local_stock import stages
 
 STAGES = ('inspection', 'packing', 'shipping')
 
@@ -98,9 +99,9 @@ def validate(conn, tenant, rid):
     outside_steps = [s for s in plan['steps'] if s['outside']]
     if not plan['steps'] or len(outside_steps) != (1 if outside else 0):
         abort(409, 'Complete the Job Plan route, including exactly one outside step when outside processing is requested.')
-    for step in plan['steps'] + [plan[k] for k in STAGES]:
+    for step in plan['steps'] + [plan[k] for k in stages(conn,tenant,rid=rid)]:
         if not step['criteria']:
-            abort(409, 'Enter acceptance checks for every Job Plan step, inspection, packing and shipping.')
+            abort(409, 'Enter acceptance checks for every required Job Plan step and final stage.')
         if step.get('outside'):
             if step['first_piece'] or step['station_id']:
                 abort(409, 'Outside work uses the vendor and receiving inspection, not an internal station or first-piece check.')
@@ -135,6 +136,6 @@ def apply(conn, tenant, rid, tid, user, stamp, event):
             conn.execute('INSERT INTO operation_assignments VALUES(?,?,?,?,NULL) ON CONFLICT(operation_id) DO UPDATE SET station_id=excluded.station_id', (tenant, tid, op['id'], step['station_id']))
     for stage in STAGES:
         station = conn.execute('SELECT name FROM stations WHERE tenant_id=? AND id=?', (tenant, plan[stage]['station_id'])).fetchone()
-        data[stage] = dict(plan[stage], station_name=station['name'])
+        data[stage] = dict(plan[stage], station_name=station['name'] if station else '')
     cursor = conn.execute('INSERT INTO job_plans(tenant_id,ticket_id,data,actor_id,reason,created_at) VALUES(?,?,?,?,?,?)', (tenant, tid, json.dumps(data), user, 'Copied from approved request ' + rid, stamp))
     event(tid, 'job_plan_from_request', json.dumps(dict(request_id=rid, plan_id=cursor.lastrowid, plan=data, route=plan['steps'])))
