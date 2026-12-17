@@ -35,6 +35,8 @@ def _progress(ticket, totals, units, pending):
 def packing_checks(conn,tenant,tid):
     from .job_plan import current
     plan=current(conn,tenant,tid)
+    from .quality_levels import level
+    if level(conn,tenant,tid)=='none':return plan,[]
     checks=['Correct part and revision','Quantity checked; parts have no visible damage','Packaging protects the parts','Package identification and required documents are correct']
     if plan:checks.extend(line.strip() for line in plan['data']['packing']['criteria'].splitlines() if line.strip())
     return plan,checks
@@ -51,6 +53,8 @@ def packing_evidence(conn,tenant,tid,form=None):
 def departure_checks(conn,tenant,tid):
     from .job_plan import current
     plan=current(conn,tenant,tid)
+    from .quality_levels import level
+    if level(conn,tenant,tid)=='none':return plan,[]
     checks=['Correct packed parts and quantity','Destination and shipment reference verified','Labels and required documents are correct','Packaging is intact and shipment is approved to leave']
     if plan:checks.extend(line.strip() for line in plan['data']['shipping']['criteria'].splitlines() if line.strip())
     return plan,checks
@@ -74,11 +78,11 @@ def record_movement(conn,tenant,user,ticket,kind,form,now,event,*,notes='',desti
         abort(409, 'Complete the required checkpoints for the selected lots and stage first.')
     if touch_depart:
         departure_result=departure_evidence(conn,tenant,ticket_id,form)
-        notes=notes or 'Departure checks passed; physical departure confirmed.'
+        notes=notes or ('Physical departure confirmed; QC not required.' if not departure_checks(conn,tenant,ticket_id)[1] else 'Departure checks passed; physical departure confirmed.')
         event(ticket_id,'departure_checks_recorded',departure_result)
     if touch_pack:
         pack_evidence=packing_evidence(conn,tenant,ticket_id,form)
-        notes=notes or 'Packing checks passed; physical packing confirmed.'
+        notes=notes or ('Physical packing confirmed; QC not required.' if not packing_checks(conn,tenant,ticket_id)[1] else 'Packing checks passed; physical packing confirmed.')
         event(ticket_id,'packing_checks_recorded',pack_evidence)
     from .job_plan import evidence
     evidence(conn,tenant,ticket_id,'packing' if kind=='pack' else 'shipping',event,form=form)

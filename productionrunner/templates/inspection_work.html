@@ -6,6 +6,11 @@
 {% if cancellation_for(ticket) or target.state!='awaiting_inspection' %}{% if not recorded %}<p class="alert">This traveler is not awaiting inspection.</p>{% endif %}
 {% elif 'inspector' not in g.roles %}<p class="alert">You need the Inspector role to record an inspection.</p>
 {% elif not assessment.allowed %}<p class="alert">An independent inspector is required for this job.</p>
+{% elif quality_level(ticket.id)=='standard' %}
+<form class="card stack" method="post" action="{{ url_for('inspect_unit',unit_id=unit.id) if unit else url_for('inspect',ticket_id=ticket.id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ target.version }}"><input type="hidden" name="inspected_quantity" value="{{ quantity }}"><input type="hidden" name="touch_inspection" value="yes">
+<h2>Final inspection · {{ quantity }} pieces</h2><p>Pass records your inspection and sends these pieces to packing. Hold keeps them out of packing.{% if assessment.self_inspection %} This will be recorded as self-inspection.{% endif %}</p>
+<label>Hold reason (only if needed)<select name="failure_reason"><option value="">Choose reason for a hold</option>{% for reason in failure_reasons %}<option>{{ reason }}</option>{% endfor %}</select></label><button name="result" value="pass" class="complete-button">Pass — ready to pack</button><button name="result" value="fail" class="secondary">Hold</button></form>
 {% else %}
 <form class="stack inspection-form" method="post" action="{{ url_for('inspect_unit',unit_id=unit.id) if unit else url_for('inspect',ticket_id=ticket.id) }}">
 <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="version" value="{{ target.version }}"><input type="hidden" name="touch_inspection" value="yes"><input type="hidden" name="inspection_policy_version" value="{{ assessment.version }}:{{ assessment.requirement_version }}:{{ assessment.plan_id }}">

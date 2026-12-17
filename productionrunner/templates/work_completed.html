@@ -6,7 +6,7 @@
   <p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }}{% set kind=job_part_type(ticket) %}{% if kind %} · {{ kind|capitalize }}{% endif %}</p>
   <p>{{ unit.serial if unit else ticket.id }} · {{ saved.operation_name }}</p>
   <p>Recorded by {{ saved.operator_name }} at {{ saved.station_name or 'recorded station' }}.</p>
-  <p>Keep the traveler with the material. This confirms the operation, not final inspection or shipment.</p>
+  <p>Keep the traveler with the material. {% if quality_level(ticket.id)=='none' %}No QC is required. Finished production is available for packing; shipment is recorded separately.{% else %}This confirms the operation, not final inspection or shipment.{% endif %}</p>
   {% if next_task %}
   <div class="next-station-task">
     <h2>{{ 'Continue this traveler' if next_task.code==code else 'Next job at this station' }}</h2>

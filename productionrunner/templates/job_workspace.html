@@ -4,6 +4,7 @@
   {% if workspace.source %}<p>{{ workspace.source.source_reference or 'No source reference' }} · {{ workspace.source.destination }} · Required {{ workspace.source.required_date or 'date not set' }}</p>{% endif %}
   {% if workspace.station %}<p>Selected station: <strong>{{ workspace.station.name }}</strong></p>{% endif %}
   {% if workspace.note %}<p role="status">{{ workspace.note }}</p>{% endif %}
+  <p>Quality control: <strong>{{ quality_labels[quality_level(ticket.id)] }}</strong>{% if 'admin' in g.roles %} · <a href="{{ url_for('job_quality_control',ticket_id=ticket.id) }}">Change job QC</a>{% endif %}</p>
   <div class="job-metrics">
     {% for key,label in [('ordered','Ordered'),('underway','Underway'),('inspection','Awaiting inspection'),('accepted','Ready to pack'),('packed','Packed'),('shipped','Shipped')] %}<div><strong data-job-quantity="{{ key }}">{{ workspace.summary[key] }}</strong><span>{{ label }}</span></div>{% endfor %}
     <div><strong data-job-quantity="remaining">{{ workspace.remaining }}</strong><span>Still owed</span></div>

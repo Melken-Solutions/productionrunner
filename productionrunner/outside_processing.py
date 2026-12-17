@@ -22,10 +22,14 @@ def ledger(conn, tenant, operation):
     for r in conn.execute("SELECT detail FROM events WHERE tenant_id=? AND action='outside_send' AND ticket_id IN (SELECT ticket_id FROM outside_steps WHERE tenant_id=? AND operation_id=?) ORDER BY id",(tenant,tenant,operation)):
         d=json.loads(r['detail'])
         if d.get('operation_id')==operation:po_records[d.get('record_id')]=d.get('purchase_order','')
+    waived={}
+    for row in conn.execute("SELECT e.detail,e.created_at,u.username FROM events e JOIN users u ON u.id=e.actor_id WHERE e.tenant_id=? AND e.action='outside_receipt_released_without_qc' AND e.ticket_id IN (SELECT ticket_id FROM outside_steps WHERE tenant_id=? AND operation_id=?)",(tenant,tenant,operation)):
+        detail=json.loads(row['detail']);waived[detail['receipt_id']]=dict(result='pass',qc_waived=True,notes='QC not required; receipt recorded',username=row['username'],created_at=row['created_at'])
     for m in moves:
         m['purchase_order']=po_records.get(m['id'],'')
         m['units'] = json.loads(m['unit_ids'])
         m['inspection'] = conn.execute('SELECT i.*,u.username FROM outside_inspections i JOIN users u ON u.id=i.actor_id WHERE i.tenant_id=? AND i.receipt_id=? ORDER BY i.id DESC LIMIT 1', (tenant, m['id'])).fetchone()
+        if not m['inspection'] and m['id'] in waived:m['inspection']=waived[m['id']]
         m['received'] = sum(r['quantity'] for r in moves if r['parent_id'] == m['id'])
         if m['kind'] == 'send':
             receipts = [r for r in moves if r['parent_id'] == m['id']]
@@ -212,7 +216,9 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
             evidence_form=None
             if action=='inspect' and request.form.get('touch_return')=='yes':
                 notes,evidence_form=return_inspection_evidence(request.form)
-            else:notes=text('notes',4000)
+            else:
+                from .quality_levels import level
+                notes=('Physical return recorded; return QC not required.' if action=='receive' and level(db(),g.tenant['id'],ticket_id)!='full' and not request.form.get('notes','').strip() else text('notes',4000))
             stamp=now();ids=[]
             purchase_order=request.form.get('purchase_order',plan['reference'] or '').strip()
             if len(purchase_order)>200 or any(ord(ch)<32 for ch in purchase_order):abort(400,'Purchase Order Number must be at most 200 characters without control characters.')
@@ -251,6 +257,10 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
                     if sum(m['quantity'] for m in receipts)+quantity>parent['quantity']:abort(409,'Receipt exceeds the outstanding shipment quantity.')
                 row=db().execute('INSERT INTO outside_moves(tenant_id,ticket_id,operation_id,kind,parent_id,quantity,unit_ids,actor_id,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',(g.tenant['id'],ticket_id,operation_id,action,parent['id'] if parent else None,quantity,json.dumps(ids),g.user['id'],notes,stamp))
                 log(ticket_id,'outside_'+action,dict(operation_id=operation_id,record_id=row.lastrowid,purchase_order=purchase_order if action=='send' else parent.get('purchase_order',''),quantity=quantity,serials=serials if units else [],notes=notes),ids)
+                from .quality_levels import level
+                if action=='receive' and level(db(),g.tenant['id'],ticket_id)!='full':
+                    log(ticket_id,'outside_receipt_released_without_qc',dict(receipt_id=row.lastrowid,operation_id=operation_id,quantity=quantity,level=level(db(),g.tenant['id'],ticket_id)),ids)
+                    advance_return(db(),g.tenant['id'],t,operation_id,ids,parent['actor_id'],stamp,event)
                 if action=='send':
                     if units:
                         from .serials import update_unit_state
@@ -273,21 +283,29 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
                 row=db().execute('INSERT INTO outside_inspections(tenant_id,ticket_id,receipt_id,result,actor_id,notes,created_at) VALUES(?,?,?,?,?,?,?)',(g.tenant['id'],ticket_id,receipt['id'],result,user,notes,stamp))
                 log(ticket_id,'outside_inspection_'+result,dict(operation_id=operation_id,receipt_id=receipt['id'],inspection_id=row.lastrowid,notes=notes),ids)
                 if result=='pass':
-                    from .serials import update_unit_state
-                    if units:
-                        for uid in ids:
-                            db().execute('INSERT INTO unit_completions VALUES(?,?,?,?,?,?)',(g.tenant['id'],ticket_id,uid,operation_id,shipment['actor_id'],stamp))
-                            u=next(u for u in units if u['id']==uid)
-                            remaining=db().execute('SELECT 1 FROM operations o WHERE o.tenant_id=? AND o.ticket_id=? AND NOT EXISTS(SELECT 1 FROM unit_completions c WHERE c.tenant_id=o.tenant_id AND c.operation_id=o.id AND c.unit_id=?)',(g.tenant['id'],ticket_id,uid)).fetchone()
-                            update_unit_state(db(),u,'in_progress' if remaining else 'awaiting_inspection')
-                    else:
-                        accepted=sum(m['quantity'] for m in ledger(db(),g.tenant['id'],operation_id) if m['kind']=='receive' and m['inspection'] and m['inspection']['result']=='pass')
-                        if accepted==t['quantity']:
-                            db().execute('UPDATE operations SET completed_by=?,completed_at=? WHERE tenant_id=? AND id=?',(shipment['actor_id'],stamp,g.tenant['id'],operation_id))
-                            remaining=db().execute('SELECT 1 FROM operations WHERE tenant_id=? AND ticket_id=? AND completed_by IS NULL',(g.tenant['id'],ticket_id)).fetchone()
-                            db().execute('UPDATE tickets SET state=? WHERE tenant_id=? AND id=?',('in_progress' if remaining else 'awaiting_inspection',g.tenant['id'],ticket_id))
+                    advance_return(db(),g.tenant['id'],t,operation_id,ids,shipment['actor_id'],stamp,event)
             else:abort(400,'Unknown outside processing action.')
             db().execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(g.tenant['id'],ticket_id))
         if action=='inspect':session['outside_feedback']='Returned parts accepted. Open Continue job to see the next available step.' if result=='pass' else 'Return placed on hold. These parts cannot continue until reinspection passes.'
-        elif action=='receive':session['outside_feedback']='Return recorded. An independent inspector must approve these parts before work continues.'
+        elif action=='receive':
+            from .quality_levels import level
+            session['outside_feedback']='Return recorded. Continue to the next operation.' if level(db(),g.tenant['id'],ticket_id)!='full' else 'Return recorded. An independent inspector must approve these parts before work continues.'
         return redirect(url_for('outside_detail',ticket_id=ticket_id))
+
+
+def advance_return(conn,tenant,ticket,operation_id,ids,actor_id,stamp,event):
+    from .serials import update_unit_state
+    from .quality_levels import finish_state
+    tid=ticket['id']
+    if ids:
+        for uid in ids:
+            conn.execute('INSERT INTO unit_completions VALUES(?,?,?,?,?,?)',(tenant,tid,uid,operation_id,actor_id,stamp))
+            unit=conn.execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND id=?',(tenant,uid)).fetchone()
+            remaining=conn.execute('SELECT 1 FROM operations o WHERE o.tenant_id=? AND o.ticket_id=? AND NOT EXISTS(SELECT 1 FROM unit_completions c WHERE c.tenant_id=o.tenant_id AND c.operation_id=o.id AND c.unit_id=?)',(tenant,tid,uid)).fetchone()
+            update_unit_state(conn,unit,'in_progress' if remaining else finish_state(conn,tenant,tid,event,uid))
+    else:
+        accepted=sum(m['quantity'] for m in ledger(conn,tenant,operation_id) if m['kind']=='receive' and m['inspection'] and m['inspection']['result']=='pass')
+        if accepted==ticket['quantity']:
+            conn.execute('UPDATE operations SET completed_by=?,completed_at=? WHERE tenant_id=? AND id=?',(actor_id,stamp,tenant,operation_id))
+            remaining=conn.execute('SELECT 1 FROM operations WHERE tenant_id=? AND ticket_id=? AND completed_by IS NULL',(tenant,tid)).fetchone()
+            conn.execute('UPDATE tickets SET state=? WHERE tenant_id=? AND id=?',('in_progress' if remaining else finish_state(conn,tenant,tid,event),tenant,tid))

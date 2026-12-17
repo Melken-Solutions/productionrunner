@@ -254,6 +254,8 @@ def create_app(config=None):
     register_pack_groups(app, db, roles_required, now, event)
     from .group_fulfillment import register as register_group_fulfillment
     register_group_fulfillment(app,db,roles_required,now,event)
+    from .quality_levels import register as register_quality_levels
+    register_quality_levels(app,db,roles_required,now,lock_ticket,event)
     from .inspection_policy import register as register_inspection_policy
     register_inspection_policy(app,db,roles_required,now,lock_ticket)
     from .serials import create_units, units_for, register_serials
@@ -492,7 +494,8 @@ def create_app(config=None):
             finish_work(db(),g.tenant['id'],ticket,operation,g.user['id'],now(),event)
             db().execute('UPDATE operations SET completed_by=?, completed_at=? WHERE id=? AND tenant_id=?', (g.user['id'], now(), operation['id'], g.tenant['id']))
             remaining = db().execute('SELECT COUNT(*) FROM operations WHERE ticket_id=? AND tenant_id=? AND completed_by IS NULL', (ticket_id, g.tenant['id'])).fetchone()[0]
-            state = 'in_progress' if remaining else 'awaiting_inspection'
+            from .quality_levels import finish_state
+            state = 'in_progress' if remaining else finish_state(db(),g.tenant['id'],ticket_id,event)
             db().execute('UPDATE tickets SET state=?,version=version+1 WHERE id=? AND tenant_id=?', (state, ticket_id, g.tenant['id']))
             attribution = snapshot(db(), g.tenant['id'], ticket_id, operation['id'], g.user['id'], now())
             event(ticket_id, 'operation_completed', f"{operation['sequence']}: {operation['name']}. {attribution}")

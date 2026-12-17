@@ -71,7 +71,8 @@ def register(app,db,roles_required,now,event):
             if not partial:finish_work(db(),tenant,ticket,op,g.user['id'],now(),linked(target),unit)
             db().execute('INSERT INTO unit_completions VALUES(?,?,?,?,?,?)',(tenant,tid,target,op['id'],g.user['id'],now()))
             completed=db().execute('SELECT * FROM serial_units WHERE tenant_id=? AND id=?',(tenant,target)).fetchone()
-            update_unit_state(db(),completed,'in_progress' if len(ops)>1 else 'awaiting_inspection')
+            from .quality_levels import finish_state
+            update_unit_state(db(),completed,'in_progress' if len(ops)>1 else finish_state(db(),tenant,tid,linked(target),target))
             attribution=snapshot(db(),tenant,tid,op['id'],g.user['id'],now(),target,source_unit=uid)
             linked(target)(tid,'unit_operation_completed',json.dumps(dict(operation_id=op['id'],quantity=amount,source=uid,overlap=True,attribution=attribution)))
             validate_timeline(db(),tenant,clock())

@@ -13,6 +13,8 @@ def current(conn,tenant,tid):
 
 
 def first_piece_passed(conn,tenant,tid,op):
+    from .quality_levels import level
+    if level(conn,tenant,tid)!='full':return True
     p=current(conn,tenant,tid)
     if not p or not p['data']['operations'].get(str(op),{}).get('first_piece'):return True
     a=assignment(conn,tenant,op)
@@ -25,6 +27,9 @@ def require_first_piece(conn,tenant,tid,op):
 
 
 def evidence(conn,tenant,tid,key,event,unit=None,passing=True,form=None):
+    from .quality_levels import level
+    qc=level(conn,tenant,tid)
+    if qc=='none' or (qc=='standard' and isinstance(key,int)) or (qc=='standard' and key=='inspection'):return
     form=request.form if form is None else form
     p=current(conn,tenant,tid)
     if not p:return
@@ -128,6 +133,8 @@ def register_job_plan(app,db,roles_required,now,lock_ticket,event):
     @app.post('/tickets/<ticket_id>/plan/first-piece/<int:operation_id>')
     @roles_required('inspector')
     def first_piece_review(ticket_id,operation_id):
+        from .quality_levels import level
+        if level(db(),g.tenant['id'],ticket_id)!='full':abort(409,'First-piece review is not required by this job’s QC level.')
         with db():
             t=lock_ticket(ticket_id);actor(db(),g.tenant['id'],g.user['id'],('inspector',))
             p=current(db(),g.tenant['id'],ticket_id)
