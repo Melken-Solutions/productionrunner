@@ -2,4 +2,6 @@
 const choices=JSON.parse(document.getElementById('inventory-choices').textContent);
 const part=form.elements.part_id,finish=form.elements.variant_id,version=form.elements.variant_version;
 function update(){const data=choices[part.value]||{options:[],required:false};finish.replaceChildren(new Option('Unspecified / no finish',''));for(const v of data.options){const o=new Option(v.label,v.id);o.dataset.version=v.version;finish.add(o);}finish.required=data.required;finish.value=data.default_id||'';version.value=finish.selectedOptions[0]?.dataset.version||'';}
+function entryMode(){const counting=form.elements.entry_mode.value==='count';form.elements.reason.closest('label').hidden=counting;form.elements.quantity.placeholder=counting?'Total usable pieces here now':'10 to add; -4 to remove';if(counting)form.elements.quantity.min='0';else form.elements.quantity.removeAttribute('min');}
+form.elements.entry_mode.addEventListener('change',entryMode);entryMode();
 part.addEventListener('change',update);finish.addEventListener('change',()=>version.value=finish.selectedOptions[0]?.dataset.version||'');update();})();

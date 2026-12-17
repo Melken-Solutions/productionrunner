@@ -16,10 +16,19 @@ def action(app,c,kind,**fields):
     return post(c,'/inventory',token=token,version=str(state(app)['version']),action=kind,**fields)
 
 
+def enable(app):
+    if not rows(app,"SELECT id FROM developer_accounts WHERE username='inventory-platform'"):
+        result=app.test_cli_runner().invoke(args=['add-developer','inventory-platform','--password','inventory-platform-password','--reason','Test activation'])
+        assert result.exit_code==0
+    client=app.test_client();client.get('/developer/login')
+    assert post(client,'/developer/login',username='inventory-platform',password='inventory-platform-password').status_code==302
+    return post(client,'/developer/organizations/1/inventory/enable',confirm='yes')
+
+
 def setup(app):
     c=app.test_client();sign_in(c,'admin')
     part=add_part(c).location.split('/')[-1]
-    assert action(app,c,'enable').status_code==302
+    assert enable(app).status_code==302
     return c,part
 
 
@@ -58,7 +67,7 @@ def test_production_receipt_once_release_and_stock_shipment(app):
     from test_quality_levels import change
     c,tid,code,ops=production(app)
     sign_in(c,'admin');pid=rows(app,'SELECT id FROM part_revisions')[0][0]
-    assert action(app,c,'enable').status_code==302
+    assert enable(app).status_code==302
     assert change(app,c,tid,'none').status_code==302
     sign_in(c,'operator')
     for op in ops:
@@ -91,7 +100,7 @@ def test_inventory_permissions_idempotency_and_no_historical_guess(app):
     from test_fulfillment import accepted
     c,tid=accepted(app)
     sign_in(c,'admin');pid=rows(app,'SELECT id FROM part_revisions')[0][0]
-    assert action(app,c,'enable').status_code==302
+    assert enable(app).status_code==302
     assert sum(r['delta'] for r in state(app)['history'])==0
     assert action(app,c,'release',ticket_id=tid,quantity='2').status_code==409
     c.get('/inventory')
@@ -133,7 +142,7 @@ def test_partial_lots_received_into_stock_keep_counts_and_exact_travelers(app):
     from test_quality_levels import change
     from productionrunner.fulfillment import progress
     c,tid,uid,ops=production(app)
-    sign_in(c,'admin');assert action(app,c,'enable').status_code==302
+    sign_in(c,'admin');assert enable(app).status_code==302
     assert change(app,c,tid,'none').status_code==302
     sign_in(c,'operator')
     assert ready(app,c,uid,ops[0],100,verification_result='').status_code==302
@@ -168,7 +177,7 @@ def test_full_qc_receives_only_after_acceptance_and_keeps_business_gate(app):
     from test_work_tracking import setup as production,act,finish,advance
     from test_fulfillment import checkpoint,version
     c,tid,code,ops=production(app)
-    sign_in(c,'admin');assert action(app,c,'enable').status_code==302
+    sign_in(c,'admin');assert enable(app).status_code==302
     sign_in(c,'operator')
     for op in ops:
         assert act(app,c,code,'start').status_code==302
@@ -188,6 +197,34 @@ def test_legacy_departure_cannot_rewrite_opening_count(app):
     assert move(app,c,tid,'pack',quantity='2').status_code==302
     assert move(app,c,tid,'depart',quantity='2').status_code==302
     ident=rows(app,"SELECT id FROM fulfillment_records WHERE kind='depart'")[0][0]
-    sign_in(c,'admin');assert action(app,c,'enable').status_code==302
+    sign_in(c,'admin');assert enable(app).status_code==302
     assert post(c,f'/tickets/{tid}/delivery/records/{ident}/reverse',version=version(app,tid),reason='Legacy correction',confirm='yes').status_code==409
     assert not state(app)['rows']
+
+
+def test_incremental_total_counts_and_stale_count_protection(app):
+    from productionrunner.inventory import count_version
+    c,pid=setup(app)
+    assert not state(app)['rows']
+    assert action(app,c,'adjust',part_id=pid,quantity='24',entry_mode='count',count_version=count_version(state(app))).status_code==302
+    assert state(app)['rows'][0]['on_hand']==24
+    # A second count is a replacement total, not another receipt of 20.
+    assert action(app,c,'adjust',part_id=pid,quantity='20',entry_mode='count',count_version=count_version(state(app))).status_code==302
+    assert state(app)['rows'][0]['on_hand']==20
+    stale=count_version(state(app))
+    assert stock(c,pid,5).status_code==302
+    assert action(app,c,'adjust',part_id=pid,quantity='22',entry_mode='count',count_version=stale).status_code==409
+    assert action(app,c,'adjust',part_id=pid,quantity='4',entry_mode='count',count_version=count_version(state(app))).status_code==409
+    assert action(app,c,'adjust',part_id=pid,quantity='22',entry_mode='count',count_version=count_version(state(app))).status_code==302
+    assert state(app)['rows'][0]['available']==17
+    details=[json.loads(r[0]) for r in rows(app,"SELECT detail FROM auth_events WHERE action='inventory_adjusted'")]
+    assert [r['delta'] for r in details]==[24,-4,2]
+    assert details[-1]['counted']==22
+
+
+def test_count_zero_and_repeat_count_do_not_add_stock(app):
+    from productionrunner.inventory import count_version
+    c,pid=setup(app)
+    for count in ('0','5','5','0'):
+        assert action(app,c,'adjust',part_id=pid,quantity=count,entry_mode='count',count_version=count_version(state(app))).status_code==302
+        assert state(app)['rows'][0]['on_hand']==int(count)

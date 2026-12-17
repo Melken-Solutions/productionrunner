@@ -56,7 +56,7 @@ def test_create_organization_and_initial_admin_atomic(app,developer):
 
 
 def test_developer_does_not_bypass_production_roles(app,developer):
-    assert developer.get('/').location=='/login'
+    assert developer.get('/').location=='/developer'
     assert developer.get('/admin/users').location=='/login'
     assert post(developer,'/tickets/new').location=='/login'
     assert not rows(app,'SELECT * FROM tickets')
@@ -160,3 +160,75 @@ def test_invalid_organization_creation_has_no_side_effects(app,developer):
         assert create_org(developer,**values).status_code==400
     assert rows(app,'SELECT COUNT(*) FROM tenants')[0][0]==1
     assert not rows(app,"SELECT * FROM users WHERE username='beta-admin'")
+
+
+def test_inventory_activation_is_platform_only_and_tenant_scoped(app,developer):
+    from productionrunner.inventory import config
+    from productionrunner.database import connect
+    local=admin_client(app)
+    with connect(app.config['DATABASE']) as conn:
+        assert config(conn,1) is None
+    page=local.get('/inventory')
+    assert b'Inventory add-on is not active' in page.data
+    assert b'Enable inventory</button>' not in page.data
+    assert post(local,'/inventory',action='enable').status_code==403
+    assert post(local,'/developer/organizations/1/inventory/enable',confirm='yes').status_code==403
+    assert post(developer,'/developer/organizations/1/inventory/enable').status_code==400
+    assert post(developer,'/developer/organizations/999/inventory/enable',confirm='yes').status_code==404
+    assert post(developer,'/developer/organizations/1/inventory/enable',confirm='yes').status_code==302
+    original=rows(app,"SELECT * FROM platform_events WHERE action='inventory_enabled'")
+    assert len(original)==1 and original[0]['actor'].startswith('developer:')
+    assert post(developer,'/developer/organizations/1/inventory/enable',confirm='yes').status_code==302
+    assert len(rows(app,"SELECT * FROM platform_events WHERE action='inventory_enabled'"))==1
+    with connect(app.config['DATABASE']) as conn:
+        assert config(conn,1)['created_at']==original[0]['created_at']
+        assert config(conn,2) is None
+    assert b'Activate Inventory add-on' not in developer.get('/developer/organizations/1').data
+    assert b'Stock balances' in local.get('/inventory').data
+
+
+def test_qc_subscription_enforcement_and_existing_job_policy(app,developer):
+    from test_work_tracking import setup
+    from productionrunner.database import connect
+    from productionrunner.quality_levels import subscription,organization,level
+    client,tid,code,ops=setup(app)
+    sign_in(client,'admin')
+    route='/developer/organizations/1/quality-plan'
+    assert post(client,route,plan='essentials',version='0',confirm='yes').status_code==403
+    assert post(developer,route,plan='essentials',version='0').status_code==400
+    assert post(developer,route,plan='unknown',version='0',confirm='yes').status_code==400
+    assert post(developer,route,plan='essentials',version='0',confirm='yes').status_code==302
+    assert post(client,'/admin/quality-control',level='full',version='0').status_code==403
+    version=rows(app,'SELECT version FROM tickets WHERE id=?',(tid,))[0][0]
+    assert post(client,f'/tickets/{tid}/quality-control',level='standard',version=version,reason='Match organization policy').status_code==403
+    with connect(app.config['DATABASE']) as conn:
+        assert level(conn,1,tid)=='full'
+        assert organization(conn,1)['level']=='none'
+        assert subscription(conn,2)['plan']=='legacy'
+        v=subscription(conn,1)['version']
+    assert post(developer,route,plan='professional',version='0',confirm='yes').status_code==409
+    assert post(developer,route,plan='professional',version=str(v),confirm='yes').status_code==302
+    assert post(client,'/admin/quality-control',level='standard',version='0').status_code==302
+    assert post(client,'/admin/quality-control',level='full',version='0').status_code==403
+    html=client.get('/admin/quality-control').data
+    assert b'value="full"' not in html and b'Professional' in html
+    with connect(app.config['DATABASE']) as conn:
+        assert level(conn,1,tid)=='full'
+        assert organization(conn,1)['level']=='standard'
+        v=subscription(conn,1)['version']
+    assert post(developer,route,plan='quality_plus',version=str(v),confirm='yes').status_code==302
+    with connect(app.config['DATABASE']) as conn:v=organization(conn,1)['version']
+    assert post(client,'/admin/quality-control',level='full',version=str(v)).status_code==302
+
+
+def test_new_organization_plan_and_inventory_default(app,developer):
+    from productionrunner.database import connect
+    from productionrunner.quality_levels import subscription,organization
+    from productionrunner.inventory import config
+    response=create_org(developer,plan='professional')
+    assert response.status_code==302
+    tenant=rows(app,"SELECT id FROM tenants WHERE slug='beta'")[0][0]
+    with connect(app.config['DATABASE']) as conn:
+        assert subscription(conn,tenant)['plan']=='professional'
+        assert organization(conn,tenant)['level']=='standard'
+        assert config(conn,tenant) is None

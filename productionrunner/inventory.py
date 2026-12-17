@@ -3,7 +3,7 @@
 Reads never write. Reservations are derived from outstanding jobs under the same
 serialized transaction used by stock creation, picking and shipment.
 """
-import json,secrets
+import hashlib,json,secrets
 from collections import defaultdict
 from flask import abort,g,request,session,render_template,redirect,url_for
 
@@ -11,7 +11,7 @@ REASONS=('Opening balance','Stock received','Count correction','Damage / scrap',
 
 
 def config(conn,tenant):
-    row=conn.execute("SELECT id,created_at FROM auth_events WHERE tenant_id=? AND action='inventory_enabled' ORDER BY id LIMIT 1",(tenant,)).fetchone()
+    row=conn.execute("SELECT id,created_at FROM (SELECT id,created_at,0 AS source FROM auth_events WHERE tenant_id=? AND action='inventory_enabled' UNION ALL SELECT id,created_at,1 AS source FROM platform_events WHERE tenant_id=? AND action='inventory_enabled') AS activations ORDER BY source,id LIMIT 1",(tenant,tenant)).fetchone()
     return dict(row) if row else None
 
 
@@ -98,6 +98,10 @@ def snapshot(conn,tenant):
     return dict(enabled=True,rows=sorted(balances.values(),key=lambda r:(r['pn'],r['revision'],r['finish'])),jobs=jobs,history=sorted(history,key=lambda r:r['recorded_at'],reverse=True),version=version,started=cfg['created_at'])
 
 
+def count_version(data):
+    return hashlib.sha256(json.dumps(data['rows'],sort_keys=True).encode()).hexdigest()
+
+
 def job_balance(conn,tenant,tid):
     data=snapshot(conn,tenant)
     if not data['enabled']:return None
@@ -127,6 +131,7 @@ def register(app,db,roles_required,now):
     @roles_required('admin','planner','management','operator')
     def inventory():
         if request.method=='POST':
+            if request.form.get('action')=='enable':abort(403,'Only a platform admin can activate the Inventory add-on.')
             if not {'admin','planner'}.intersection(g.roles):abort(403)
             with db():
                 db().execute('BEGIN IMMEDIATE')
@@ -137,31 +142,32 @@ def register(app,db,roles_required,now):
                     if json.loads(e['detail']).get('token')==token:return redirect(url_for('inventory'))
                 action=request.form.get('action');cfg=config(db(),g.tenant['id'])
                 from .intake import actor
-                actor(db(),g.tenant['id'],g.user['id'],('admin',) if action=='enable' else ('admin','planner'))
-                if action=='enable':
-                    if 'admin' not in g.roles:abort(403)
-                    if cfg:abort(409,'Inventory is already enabled.')
-                    audit(db(),g.tenant['id'],g.user['id'],'inventory_enabled',dict(token=token),now())
-                else:
-                    if not cfg:abort(409,'Ask Admin to enable inventory first.')
+                actor(db(),g.tenant['id'],g.user['id'],('admin','planner'))
+                if not cfg:abort(409,'Contact your platform admin to activate the Inventory add-on first.')
+                if cfg:
                     data=snapshot(db(),g.tenant['id'])
                     if request.form.get('version')!=str(data['version']):abort(409,'Inventory changed. Reload before saving.')
                     try:amount=int(request.form.get('quantity',''))
                     except ValueError:abort(400,'Enter a whole piece quantity.')
-                    if not -10000000<=amount<=10000000 or amount==0:abort(400,'Enter a nonzero quantity within 10 million pieces.')
+                    if not -10000000<=amount<=10000000:abort(400,'Enter a quantity within 10 million pieces.')
+                    counting=action=='adjust' and request.form.get('entry_mode')=='count'
+                    if amount==0 and not counting:abort(400,'Enter a nonzero adjustment.')
+                    if counting and (amount<0 or request.form.get('count_version')!=count_version(data)):abort(409,'Stock changed or the count is invalid. Refresh Inventory and check the shelf count before saving.')
                     if action=='adjust':
                         part=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? AND id=?',(g.tenant['id'],request.form.get('part_id'))).fetchone()
                         if not part:abort(400,'Choose a part and revision.')
                         from .stock_finishes import collect
                         variant=collect(db(),g.tenant['id'],part,request.form)
                         finish,label=finish_key(variant);key=(part['pn'],part['revision'],finish)
-                        reason=request.form.get('reason');note=request.form.get('note','').strip()
+                        reason='Count correction' if counting else request.form.get('reason');note=request.form.get('note','').strip()
                         if reason not in REASONS or len(note)>500:abort(400,'Choose a reason and keep the note within 500 characters.')
                         if reason in {'Opening balance','Stock received','Customer return — inspected and usable'} and amount<0:abort(400,'Use a positive quantity for received stock.')
                         if reason=='Damage / scrap' and amount>0:abort(400,'Use a negative quantity to remove damaged stock.')
                         balance=next((r for r in data['rows'] if r['key']==json.dumps(key)),dict(on_hand=0,available=0))
+                        counted=amount if counting else None
+                        if counting:amount-=balance['on_hand']
                         if amount<0 and amount+min(balance['on_hand'],balance['available'])<0:abort(409,'This adjustment would remove reserved stock or make the balance negative. Resolve its reservations first.')
-                        audit(db(),g.tenant['id'],g.user['id'],'inventory_adjusted',dict(token=token,key=key,finish=label,delta=amount,reason=reason,note=note),now())
+                        audit(db(),g.tenant['id'],g.user['id'],'inventory_adjusted',dict(token=token,key=key,finish=label,delta=amount,reason=reason,note=note,counted=counted),now())
                     elif action=='release':
                         tid=request.form.get('ticket_id');job=data['jobs'].get(tid)
                         if not job or job['stock']:abort(400,'Choose a production job.')
@@ -189,4 +195,4 @@ def register(app,db,roles_required,now):
         from .stock_finishes import library,choices
         parts=db().execute('SELECT * FROM part_revisions WHERE tenant_id=? ORDER BY pn,revision',(g.tenant['id'],)).fetchall()
         lib=library(db(),g.tenant['id'])
-        return render_template('inventory.html',data=data,parts=parts,choices={p['id']:choices(lib,p['id']) for p in parts},reasons=REASONS)
+        return render_template('inventory.html',data=data,count_version=count_version(data),parts=parts,choices={p['id']:choices(lib,p['id']) for p in parts},reasons=REASONS)
