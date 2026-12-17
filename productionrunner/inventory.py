@@ -169,6 +169,7 @@ def register(app,db,roles_required,now):
                         p=progress(db(),g.tenant['id'],job['ticket'])
                         # Release only finished, unpacked pieces belonging to this order.
                         if amount<1 or amount>job['reserved'] or amount>p['available']:abort(409,'Only finished, unpacked pieces still reserved for this production job can enter available stock.')
+                        guard_departure(db(),g.tenant['id'],tid,amount)
                         from .pack_groups import active_for
                         if active_for(db(),g.tenant['id'],tid):abort(409,'Remove this job from its pack-together group before receiving it into shelf stock.')
                         unit_ids=[]

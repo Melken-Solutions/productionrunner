@@ -93,6 +93,7 @@ def test_inventory_permissions_idempotency_and_no_historical_guess(app):
     sign_in(c,'admin');pid=rows(app,'SELECT id FROM part_revisions')[0][0]
     assert action(app,c,'enable').status_code==302
     assert sum(r['delta'] for r in state(app)['history'])==0
+    assert action(app,c,'release',ticket_id=tid,quantity='2').status_code==409
     c.get('/inventory')
     with c.session_transaction() as s:token=s['inventory_token']
     data=dict(token=token,version=str(state(app)['version']),action='adjust',part_id=pid,quantity='9',reason='Opening balance')
