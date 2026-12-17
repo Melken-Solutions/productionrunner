@@ -164,11 +164,23 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
     @app.get('/outside/returns')
     @roles_required('planner','admin','operator','inspector')
     def outside_returns():
-        items=[]
-        for t in db().execute("SELECT DISTINCT t.* FROM tickets t JOIN outside_moves m ON m.tenant_id=t.tenant_id AND m.ticket_id=t.id WHERE t.tenant_id=? AND m.kind='receive' AND NOT EXISTS(SELECT 1 FROM outside_inspections i WHERE i.tenant_id=m.tenant_id AND i.receipt_id=m.id AND i.result='pass') AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY t.created_at,t.id",(g.tenant['id'],)):
-            for item in return_workspace(db(),g.tenant['id'],t['id'],operations(t['id']),g.user['id'])['pending_returns']:
+        items=[]; at_vendor=[]
+        tenant=g.tenant['id']
+        for t in db().execute("SELECT DISTINCT t.* FROM tickets t JOIN outside_moves m ON m.tenant_id=t.tenant_id AND m.ticket_id=t.id WHERE t.tenant_id=? AND NOT EXISTS(SELECT 1 FROM ticket_cancellations c WHERE c.tenant_id=t.tenant_id AND c.ticket_id=t.id) ORDER BY t.created_at,t.id",(tenant,)):
+            ops=operations(t['id'])
+            for op in ops:
+                plan=step(db(),tenant,op['id'])
+                if not plan:continue
+                moves=ledger(db(),tenant,op['id'])
+                for shipment in moves:
+                    if shipment['kind']!='send' or shipment['quantity']<=shipment['received']:continue
+                    returned={uid for m in moves if m['parent_id']==shipment['id'] for uid in m['units']}
+                    units=[u for u in db().execute('SELECT * FROM active_serial_units WHERE tenant_id=? AND ticket_id=? ORDER BY serial',(tenant,t['id'])) if u['id'] in shipment['units'] and u['id'] not in returned]
+                    at_vendor.append(dict(ticket=t,op=op,plan=plan,shipment=shipment,units=units,remaining=shipment['quantity']-shipment['received']))
+            for item in return_workspace(db(),tenant,t['id'],ops,g.user['id'])['pending_returns']:
                 items.append(dict(item,ticket=t))
-        return render_template('outside_returns.html',items=items)
+        at_vendor.sort(key=lambda item:(item['plan']['due_date'],item['shipment']['id']))
+        return render_template('outside_returns.html',items=items,at_vendor=at_vendor)
 
     @app.post('/tickets/<ticket_id>/outside/<int:operation_id>/plan')
     @roles_required('planner','admin')
@@ -228,7 +240,7 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
                     parent=next((m for m in moves if m['kind']=='send' and str(m['id'])==request.form.get('shipment_id')),None)
                     if not parent:abort(400,'Choose a shipment from this operation.')
                 if units:
-                    serials=request.form.get('serials','').splitlines()
+                    serials=(request.form.getlist('return_serial') if action=='receive' and 'return_serial' in request.form else request.form.get('serials','').splitlines())
                     serials=[s.strip() for s in serials if s.strip()]
                     selected=[u for u in units if u['serial'] in serials]
                     if not serials or len(set(serials))!=len(serials) or len(selected)!=len(serials):abort(400,'Enter exact unique serial numbers belonging to this ticket.')
@@ -290,6 +302,8 @@ def register_outside(app, db, roles_required, now, lock_ticket, event):
         elif action=='receive':
             from .quality_levels import level
             session['outside_feedback']='Return recorded. Continue to the next operation.' if level(db(),g.tenant['id'],ticket_id)!='full' else 'Return recorded. An independent inspector must approve these parts before work continues.'
+        if action=='receive' and request.form.get('return_to')=='outside_returns':
+            return redirect(url_for('outside_returns'))
         return redirect(url_for('outside_detail',ticket_id=ticket_id))
 
 

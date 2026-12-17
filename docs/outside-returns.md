@@ -1,6 +1,6 @@
 # Return inspection and continuing vendor work
 
-Open **Outside returns** from the main navigation, the shop-floor More menu, or the admin view switcher. This list shows physical receipts that are awaiting return inspection or on hold. Planner/admin Today also shows received quantities needing approval; it no longer only highlights shipments still at the vendor.
+Open **Outside returns** from the main navigation, the shop-floor More menu, or the admin view switcher. The At vendor section shows every outstanding shipment, sorted by expected return date, with job, vendor, PO and remaining quantity. Expand Receive parts, confirm the returned quantity (or select serial/lot travelers), choose the receiving condition and record the return. Partial receipts leave the remainder visible. The second section shows physical receipts awaiting return inspection or on hold. Receipt actions require planner, admin or operator access. Planner/admin Today also shows received quantities needing approval; it no longer only highlights shipments still at the vendor.
 
 Returned parts also appear in an **Outside returns** section at the job’s configured **Packing station**, including its Today view and station TV board. This uses the station assigned in the job plan, regardless of its name. Pending and held receipt quantities remain visible until accepted; they are not counted as packed or ready for packing.
 
