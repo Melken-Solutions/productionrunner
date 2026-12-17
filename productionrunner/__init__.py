@@ -299,9 +299,17 @@ def create_app(config=None):
     def help_guide():
         return render_template('help.html')
 
+    from .public_intro import register as register_public_intro
+    register_public_intro(app)
+
     @app.get('/')
-    @roles_required()
     def index():
+        if not g.user or not g.tenant:
+            if getattr(g,'developer',None):
+                return redirect(url_for('developer_dashboard'))
+            if request.cookies.get('pr_returning')=='1' or request.args:
+                return redirect(url_for('login'))
+            return render_template('public_intro.html',recognize_returning=True)
         from .work_queue import select
         return render_template('index.html', **select(db(),g.tenant['id'],request.args))
 
