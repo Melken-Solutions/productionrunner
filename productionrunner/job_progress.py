@@ -48,6 +48,8 @@ def quantities(conn,tenant,ticket,delivery=None,data=None):
         elif completed or has_started(u['id']) or u['state']=='in_progress':bucket='underway'
         else:bucket='not_started'
         result[bucket]+=u['quantity']
+    if delivery.get('short'):
+        result.update(not_started=0,underway=0,inspection=0,held=0,short=delivery['short'])
     if delivery.get('stored'):result['stored']=delivery['stored']
     result['consistent']=all(v>=0 for k,v in result.items() if k!='ordered') and sum(v for k,v in result.items() if k!='ordered')==result['ordered']
     return result
@@ -66,10 +68,11 @@ def quantity_view(conn, tenant, ticket):
         completed=done[u['id']] if u['id'] else {op['id'] for op in ops if op['completed_by'] is not None}
         for op in ops:
             if op['id'] in completed:through[op['id']]+=u['quantity']
-        if u['state']=='accepted':continue
+        if u['state']=='accepted' or delivery.get('short'):continue
         op=next((o for o in ops if o['id'] not in completed),None)
         label='On hold' if u['state']=='held' else ('Awaiting release' if not released(conn,tenant,tid) else f"{op['sequence']}. {op['name']}" if op else 'Awaiting independent inspection')
         buckets[label]+=u['quantity']
+    if delivery.get('short'):buckets['Closed short']=delivery['short']
     buckets['Accepted · awaiting packing']=delivery['available']
     buckets['Packed · awaiting departure']=delivery['waiting']
     buckets['Shipped']=delivery['departed']

@@ -5,6 +5,8 @@ from .serials import update_unit_state
 
 
 def require_active(conn, tenant_id, ticket_id):
+    if conn.execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action='stock_closed_short'", (tenant_id,ticket_id)).fetchone():
+        abort(409, 'This stock order was closed short. No further work is allowed.')
     if conn.execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?', (tenant_id, ticket_id)).fetchone():
         abort(409, 'This ticket is cancelled. No further production or inspection is allowed.')
 

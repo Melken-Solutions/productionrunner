@@ -184,3 +184,114 @@ def test_shelf_lot_handoff_and_progress(app,monkeypatch):
             assert b'Shelf' in page.data and b'In stock' in page.data
         if suffix=='progress':
             assert b'Left to stock' in page.data and b'50 received into shelf stock' in page.data
+
+
+def test_local_stock_short_close(app,monkeypatch):
+    from test_lots import setup,complete,tv,uv,stats
+    from test_overlap import ready
+    from productionrunner import local_stock
+    from productionrunner.fulfillment import progress_many
+    from test_job_workspace import view
+    from test_inventory import state
+    assert enable(app).status_code==302
+    monkeypatch.setattr(local_stock,'request_choice',lambda *args:dict(local=True,name='FLM',destination_id=1))
+    c,tid,units,ops=setup(app,size=100,total=100)
+    uid=units[0]['id']
+    path=f'/tickets/{tid}/close-stock-short'
+    def close(**changes):
+        return post(c,path,**(dict(version=tv(app,tid),short='2',short_reason='Material shortage')|changes))
+    assert close().status_code==409
+    sign_in(c,'operator')
+    assert complete(app,c,uid,ops[0]).status_code==302
+    assert ready(app,c,uid,ops[1],98).status_code==302
+    child=rows(app,'SELECT unit_id FROM production_lots WHERE parent_id=?',(uid,))[0][0]
+    sign_in(c,'inspector')
+    assert post(c,f'/units/{child}/inspect',version=uv(app,child),result='pass',notes='Verified',inspected_quantity='98').status_code==302
+    sign_in(c,'operator')
+    assert close().status_code==403
+    sign_in(c,'planner')
+    assert b'Reason for shortfall' in c.get(f'/tickets/{tid}/lots').data
+    assert close(short_reason='').status_code==400
+    assert close(short_reason='Other',short_note='   ').status_code==400
+    assert close(short='3').status_code==409
+    assert close(version='-1').status_code==409
+    assert not stats(app,tid)['closed']
+    assert close(short_reason='Other',short_note='Sheet exhausted').status_code==302
+    assert close().status_code==409
+    data=stats(app,tid)
+    assert data['closed'] and data['remaining']==0 and data['short']==2 and data['stored']==98
+    assert data['departed']==data['packed']==0
+    assert state(app)['rows'][0]['on_hand']==98
+    with connect(app.config['DATABASE']) as db:
+        ticket=db.execute('SELECT * FROM tickets WHERE id=?',(tid,)).fetchone()
+        assert ticket['quantity']==100 and progress_many(db,1,[ticket])[tid]==data
+    assert view(app,tid)['summary']['consistent']
+    sign_in(c,'operator')
+    assert tid.encode() not in c.get('/').data
+    assert b'98 in stock' in c.get('/?status=short').data
+    sign_in(c,'planner')
+    page=c.get(f'/tickets/{tid}/lots')
+    assert b'Closed short' in page.data and b'Sheet exhausted' in page.data and b'Reason for shortfall' not in page.data
+    sign_in(c,'operator')
+    assert complete(app,c,uid,ops[1]).status_code==409
+    assert b'Closed short' in c.get('/units/'+uid).data
+
+
+def test_shipping_orders_cannot_close_as_local_stock(app):
+    from test_lots import setup,tv
+    c,tid,units,ops=setup(app,total=100)
+    assert post(c,f'/tickets/{tid}/close-stock-short',version=tv(app,tid),short='100',short_reason='Equipment issue').status_code==409
+
+
+def test_stock_batch_partial_close_requires_stopped_work(app,monkeypatch):
+    from test_work_tracking import setup,act,advance
+    from test_quality_levels import change
+    from test_lots import tv,stats
+    from test_overlap import ready
+    from productionrunner import local_stock
+    assert enable(app).status_code==302
+    monkeypatch.setattr(local_stock,'request_choice',lambda *args:dict(local=True,name='FLM',destination_id=1))
+    c,tid,code,ops=setup(app)
+    sign_in(c,'admin')
+    assert change(app,c,tid,'none').status_code==302
+    assert b'Producing fewer pieces?' in c.get('/tickets/'+tid).data
+    assert post(c,f'/tickets/{tid}/allow-partials',version=tv(app,tid)).status_code==302
+    uid=rows(app,'SELECT unit_id FROM production_lots')[0][0]
+    sign_in(c,'operator')
+    for op in ops:
+        assert act(app,c,uid,'start').status_code==302
+        advance(app,1)
+        assert ready(app,c,uid,op,2 if op==ops[0] else 1).status_code==302
+    assert stats(app,tid)['stored']==1
+    def close():
+        sign_in(c,'admin')
+        return post(c,f'/tickets/{tid}/close-stock-short',version=tv(app,tid),short='1',short_reason='Equipment issue')
+    assert close().status_code==409
+    sign_in(c,'operator')
+    advance(app,1)
+    assert act(app,c,uid,'stop').status_code==302
+    assert close().status_code==302
+    assert stats(app,tid)['closed']
+    sign_in(c,'operator')
+    assert b'Closed short' in c.get('/work/'+uid,follow_redirects=True).data
+
+
+def test_stock_close_blocked_by_hold_or_pending_inspection(app,monkeypatch):
+    from productionrunner import local_stock
+    from test_lots import setup,accept,action,complete,tv
+    assert enable(app).status_code==302
+    monkeypatch.setattr(local_stock,'request_choice',lambda *args:dict(local=True,name='FLM',destination_id=1))
+    c,tid,units,ops=setup(app,total=100)
+    accept(app,c,units[0]['id'],ops)
+    uid=units[1]['id']
+    sign_in(c,'operator')
+    for op in ops:
+        assert complete(app,c,uid,op).status_code==302
+    def blocked():
+        sign_in(c,'planner')
+        r=post(c,f'/tickets/{tid}/close-stock-short',version=tv(app,tid),short='50',short_reason='Equipment issue')
+        assert r.status_code==409 and b'Resolve holds and pending inspections' in r.data
+    blocked()
+    sign_in(c,'operator')
+    assert action(app,c,uid,'hold').status_code==302
+    blocked()

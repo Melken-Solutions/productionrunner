@@ -94,6 +94,9 @@ def register_shop_floor(app, db, roles_required):
     @roles_required('operator','admin')
     def shop_work(code):
         data = context(code)
+        from .stock_close import closure
+        if closure(db(),g.tenant['id'],data['ticket']['id']):
+            return redirect(url_for('ticket_detail',ticket_id=data['ticket']['id']))
         from .dispatch import assignment
         from .outside_processing import step as outside_step
         op=data['next_operation']

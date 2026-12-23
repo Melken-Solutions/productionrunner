@@ -9,6 +9,10 @@ from .serials import update_unit_state
 def enabled(conn,tenant,tid):
     plan=current(conn,tenant,tid)
     from .partial_fulfillment import enabled as partials
+    from .local_stock import job
+    from .lots import enabled as has_lots
+    if (job(conn,tenant,tid) or {}).get('local') and has_lots(conn,tenant,tid):
+        return True
     return bool(plan and plan['data'].get('overlap')) or partials(conn,tenant,tid)
 
 

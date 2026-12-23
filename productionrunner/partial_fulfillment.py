@@ -37,7 +37,10 @@ def enable(conn, tenant, ticket, event):
         state='awaiting_inspection' if ops and len(done)==len(ops) else 'in_progress' if ticket['state']=='in_progress' or done else 'ready'
         conn.execute('UPDATE serial_units SET state=? WHERE tenant_id=? AND id=?',(state,tenant,uid))
         event(tid,'batch_quantity_tracking_enabled',json.dumps(dict(unit_id=uid,quantity=ticket['quantity'],inherited_operations=[dict(o) for o in done],reason='Planner enabled partial production after job creation; original batch history retained')))
-    event(tid,'partial_fulfillment_enabled',json.dumps(dict(reason='Planner approved partial production and shipping; inspection, shipping checkpoints and pack-together restrictions remain required')))
+    from .local_stock import job
+    reason = ('Partial production for shelf stock approved' if (job(conn,tenant,tid) or {}).get('local')
+              else 'Planner approved partial production and shipping; inspection, shipping checkpoints and pack-together restrictions remain required')
+    event(tid,'partial_fulfillment_enabled',json.dumps(dict(reason=reason)))
     conn.execute('UPDATE tickets SET version=version+1 WHERE tenant_id=? AND id=?',(tenant,tid))
 
 

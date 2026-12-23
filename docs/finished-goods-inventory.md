@@ -46,3 +46,11 @@ Under Organization Admin → Shipping setup, classify each destination as Wareho
 Select the organization's configured Local Stock warehouse on the request. The job ends after production and its required quality acceptance, when accepted quantities are automatically received into available inventory. Packing and shipping stations/checks are not required for release and are hidden from the job's plan and workspace. Saved part templates can still carry delivery defaults for future customer orders; choosing local stock skips those stages for this request. Outside vendor return approval uses the local-stock job's inspection station. Other warehouses and customer destinations retain packing and shipping.
 
 For shelf jobs, the traveler shows **Put away on shelf** and the destination after acceptance. Move the pieces to that shelf. The system has already added them to inventory, so no extra count or confirmation is needed. **In stock** and **Left to stock** track progress across lots.
+
+### Finish a local stock order short
+
+For a whole batch, open **Producing fewer pieces?** and enable partial production before finishing the run. Stop any open session before converting. Quantity travelers already allow the operator to enter the actual finished count.
+
+Put away the good pieces through the normal acceptance process. Stop remaining sessions and resolve holds, inspections and vendor returns. A planner or admin can then choose **Close short** on the order, select a reason and confirm the balance. **Other** requires details.
+
+For 100 requested and 98 received, the order closes with 98 in stock and 2 short. The record keeps the original request, reason, user and date. Closing adds no inventory, shipment or scrap. Record actual scrap separately. Use cancellation for an order with no receipts. Shipments and stock picks are excluded.

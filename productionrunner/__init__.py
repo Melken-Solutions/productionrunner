@@ -258,6 +258,8 @@ def create_app(config=None):
     register_inventory(app,db,roles_required,now)
     from .local_stock import register as register_local_stock
     register_local_stock(app,db,roles_required,now)
+    from .stock_close import register as register_stock_close
+    register_stock_close(app,db,roles_required,lock_ticket,event)
     from .quality_levels import register as register_quality_levels
     register_quality_levels(app,db,roles_required,now,lock_ticket,event)
     from .inspection_policy import register as register_inspection_policy

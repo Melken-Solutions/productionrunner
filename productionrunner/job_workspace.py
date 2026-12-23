@@ -38,7 +38,16 @@ def overview(conn, tenant, ticket, user, roles, station=None):
         from .job_messages import threads
         conversations=[r for r in threads(conn,tenant,user,roles,station) if r['ticket_id']==tid]
         result['messages']=dict(open=sum(r['status']!='resolved' for r in conversations),unread=sum(bool(r['latest'] and r['latest']>r['seen']) for r in conversations))
-    if cancelled or delivery['closed']:
+    if local and not cancelled and not delivery['closed'] and roles & {'planner','admin'}:
+        result['can_manage_stock']=True
+        if delivery['stored']:
+            from .stock_close import blocker
+            result['stock_blocker']=blocker(conn,tenant,ticket,delivery)
+    if delivery.get('short'):
+        from .stock_close import closure
+        result['status']='Closed short'
+        result['closure']=closure(conn,tenant,tid)
+    elif cancelled or delivery['closed']:
         result['note']='Historical job. Review its records below.'
     elif not released(conn,tenant,tid):
         result['status']='Awaiting release'

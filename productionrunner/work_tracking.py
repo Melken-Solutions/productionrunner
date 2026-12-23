@@ -195,6 +195,11 @@ def register_work_tracking(app,db,roles_required,now,event):
                 else:
                     db().execute("UPDATE tickets SET state='in_progress',version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],ticket['id']))
             return redirect(url_for('station_work',code=code))
+        from .stock_close import closure
+        row=db().execute('SELECT ticket_id FROM active_serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],code)).fetchone() if code.startswith('JR-U-') else None
+        tid=row['ticket_id'] if row else code
+        if closure(db(),g.tenant['id'],tid):
+            return redirect(url_for('ticket_detail',ticket_id=tid))
         ticket,unit,op=target(code)
         active=next((s for s in open_sessions(db(),g.tenant['id']) if s['ticket_id']==ticket['id'] and s['unit_id']==(unit['id'] if unit else None)),None)
         from .job_plan import first_piece_passed
