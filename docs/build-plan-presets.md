@@ -18,3 +18,5 @@ Organization settings → Build plan presets. Admins can add, edit, retire and r
 Replacing a populated plan asks once before replacing internal operations and final-stage checks. Existing outside work, stricter inspection flags, DXF requirements and overlap setting are retained. Part material, drawing and vendor plan are not replaced. The resulting plan must pass existing catalog approval validation.
 
 Presets belong to each organization. Changes record the administrator and timestamp and reject stale edits. Applying copies the plan into the editor; only approving saves a part build template. Existing part templates and jobs are not live-linked to presets.
+
+Inspection, packing and shipping may share any active station in the organization—for example, final inspection at Packing. This assigns the physical location; inspector permissions and independence rules still apply. Production operations retain their supported-station restrictions, or can remain Automatic / planner chooses.

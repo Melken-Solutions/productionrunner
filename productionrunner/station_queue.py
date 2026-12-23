@@ -1,7 +1,7 @@
 """One station/traveler projection shared by tablet queues and station TVs."""
 from collections import defaultdict
 from .dispatch import released
-from .fulfillment import progress
+from .fulfillment import progress_many
 from .job_plan import current as current_plan, first_piece_passed
 from .lots import pending_checks
 from .outside_processing import step as outside_step
@@ -30,9 +30,12 @@ def travelers(conn, tenant, station, ticket_id=None):
     sessions={(s['ticket_id'],s['unit_id'],s['operation_id']):s for s in open_sessions(conn,tenant)}
     from .production_calendar import assignments
     planned=assignments(conn,tenant)
+    deliveries=progress_many(conn,tenant,tickets)
     output=[]
     for ticket in tickets:
-        delivery=progress(conn,tenant,ticket)
+        from .local_stock import job as stock_destination
+        local=(stock_destination(conn,tenant,ticket['id']) or {}).get('local')
+        delivery=deliveries[ticket['id']]
         if delivery['closed']:continue
         plan=current_plan(conn,tenant,ticket['id']);ops=operations[ticket['id']]
         live=released(conn,tenant,ticket['id']);shipment=target_for(conn,tenant,ticket)
@@ -42,7 +45,7 @@ def travelers(conn, tenant, station, ticket_id=None):
             output.append(dict(common,planned_day=planned.get((ticket['id'],unit['id']),planned.get((ticket['id'],None),{})).get('day'),code=unit['id'] or ticket['id'],unit_id=unit['id'],traveler=unit.get('serial') or ticket['id'],quantity=amount,stage=stage,operation_id=op['id'] if op else None,operation=label,status=status,note=note,operator=op['assigned_operator'] or 'Shared / unassigned' if op else 'Authorized inspector' if stage=='inspection' else 'Operator / planner'))
         # Vendor return approval is handled at the job's packing station, before
         # normal production/packing becomes available. Do not count it as packed.
-        if plan and live and plan['data']['packing']['station_id']==station:
+        if plan and live and plan['data']['inspection' if local else 'packing']['station_id']==station:
             from .outside_processing import ledger
             for op in ops:
                 vendor_step=outside_step(conn,tenant,op['id'])
@@ -80,7 +83,7 @@ def travelers(conn, tenant, station, ticket_id=None):
                 if not current and live:
                     focus=plan['data']['inspection']['station_id'] if plan else ops[-1]['station_id'] if ops else None
                     if focus==station:add(unit,'inspection','Independent inspection','held' if unit['state']=='held' else 'inspection',amount,note='Independent inspector required')
-            elif plan and live:
+            elif plan and live and not local:
                 if uid:
                     candidates=[('shipping','Physical departure',amount)] if 'pack' in moves[uid] else [('packing','Packing',amount)]
                 else:candidates=[('packing','Packing',delivery['available']),('shipping','Physical departure',delivery['waiting'])]

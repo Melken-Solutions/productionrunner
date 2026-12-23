@@ -186,6 +186,8 @@ def create_app(config=None):
     register_intake(app, db, roles_required, now)
     from .lots import register as register_lots
     register_lots(app,db,roles_required,now,lock_ticket,event)
+    from .partial_fulfillment import register as register_partials
+    register_partials(app,db,roles_required,lock_ticket,event)
     from .plan_templates import register as register_plan_templates
     register_plan_templates(app, db, roles_required, now)
     from .quantity_edit import register as register_quantity_edit
@@ -252,6 +254,14 @@ def create_app(config=None):
     register_pack_groups(app, db, roles_required, now, event)
     from .group_fulfillment import register as register_group_fulfillment
     register_group_fulfillment(app,db,roles_required,now,event)
+    from .inventory import register as register_inventory
+    register_inventory(app,db,roles_required,now)
+    from .local_stock import register as register_local_stock
+    register_local_stock(app,db,roles_required,now)
+    from .stock_close import register as register_stock_close
+    register_stock_close(app,db,roles_required,lock_ticket,event)
+    from .quality_levels import register as register_quality_levels
+    register_quality_levels(app,db,roles_required,now,lock_ticket,event)
     from .inspection_policy import register as register_inspection_policy
     register_inspection_policy(app,db,roles_required,now,lock_ticket)
     from .serials import create_units, units_for, register_serials
@@ -279,7 +289,7 @@ def create_app(config=None):
                 member_roles = db().execute('SELECT roles FROM memberships WHERE tenant_id=? AND user_id=?', (identity['tenant_id'], identity['id'])).fetchone()[0].split(',')
                 if set(member_roles) == {'display'}:
                     session['display_device'] = True
-                return redirect(url_for('tv_boards' if 'display' in member_roles else 'today' if 'operator' in member_roles and not {'planner','admin'} & set(member_roles) else 'index'))
+                return redirect(url_for('tv_boards' if 'display' in member_roles else 'management_results' if 'management' in member_roles else 'today' if 'operator' in member_roles and not {'planner','admin'} & set(member_roles) else 'index'))
             error = 'Too many attempts. Try again in 15 minutes.' if status == 429 else 'Organization, username or credential is incorrect.'
             response = app.make_response((render_template('login.html', error=error), status))
             if status == 429:
@@ -297,9 +307,17 @@ def create_app(config=None):
     def help_guide():
         return render_template('help.html')
 
+    from .public_intro import register as register_public_intro
+    register_public_intro(app)
+
     @app.get('/')
-    @roles_required()
     def index():
+        if not g.user or not g.tenant:
+            if getattr(g,'developer',None):
+                return redirect(url_for('developer_dashboard'))
+            if request.cookies.get('pr_returning')=='1' or request.args:
+                return redirect(url_for('login'))
+            return render_template('public_intro.html',recognize_returning=True)
         from .work_queue import select
         return render_template('index.html', **select(db(),g.tenant['id'],request.args))
 
@@ -482,7 +500,8 @@ def create_app(config=None):
             finish_work(db(),g.tenant['id'],ticket,operation,g.user['id'],now(),event)
             db().execute('UPDATE operations SET completed_by=?, completed_at=? WHERE id=? AND tenant_id=?', (g.user['id'], now(), operation['id'], g.tenant['id']))
             remaining = db().execute('SELECT COUNT(*) FROM operations WHERE ticket_id=? AND tenant_id=? AND completed_by IS NULL', (ticket_id, g.tenant['id'])).fetchone()[0]
-            state = 'in_progress' if remaining else 'awaiting_inspection'
+            from .quality_levels import finish_state
+            state = 'in_progress' if remaining else finish_state(db(),g.tenant['id'],ticket_id,event)
             db().execute('UPDATE tickets SET state=?,version=version+1 WHERE id=? AND tenant_id=?', (state, ticket_id, g.tenant['id']))
             attribution = snapshot(db(), g.tenant['id'], ticket_id, operation['id'], g.user['id'], now())
             event(ticket_id, 'operation_completed', f"{operation['sequence']}: {operation['name']}. {attribution}")
@@ -509,6 +528,9 @@ def create_app(config=None):
                          (g.tenant['id'], ticket_id, g.user['id'], result, notes, now()))
             db().execute('UPDATE tickets SET state=?,version=version+1 WHERE id=? AND tenant_id=?', ('accepted' if result == 'pass' else 'held', ticket_id, g.tenant['id']))
             event(ticket_id, 'inspection_' + result, notes)
+            if result=='pass':
+                from .local_stock import receive
+                receive(db(),g.tenant['id'],ticket_id,g.user['id'],now())
         if request.form.get('touch_inspection')=='yes':return redirect(url_for('inspection_work',code=ticket_id))
         return redirect(url_for('ticket_detail', ticket_id=ticket_id))
 

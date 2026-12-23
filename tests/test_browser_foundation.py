@@ -299,13 +299,14 @@ def test_stock_picker_selects_finish_on_tablet(app):
         server.shutdown();worker.join(timeout=5);server.server_close()
 
 
-def test_multi_part_stock_pick_list_on_tablet(app):
+@pytest.mark.parametrize('new_destination',[False,True])
+def test_multi_part_stock_pick_list_on_tablet(app,new_destination):
     from test_stock_multi import setup
     c,parts,data=setup(app)
     server=make_server('127.0.0.1',0,app,threaded=True)
     worker=Thread(target=server.serve_forever,daemon=True);worker.start()
     try:
-        result=subprocess.run(['node','tests/browser/stock_multi.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,parts=parts)),capture_output=True,text=True,timeout=90)
+        result=subprocess.run(['node','tests/browser/stock_multi.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,parts=parts,newDestination=new_destination)),capture_output=True,text=True,timeout=90)
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()
@@ -444,6 +445,100 @@ def test_hot_notice_dismissal_persists_and_auto_hides_without_acknowledging(app)
     worker=Thread(target=server.serve_forever,daemon=True);worker.start()
     try:
         result=subprocess.run(['node','tests/browser/hot_dismiss.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_shared_production_finish_default_and_vendor_step(app):
+    from test_production_finishes import shared
+    from test_part_variants import setup
+    from test_workflow import rows
+    c,pid,mid,v,_=shared(app,True)
+    assert post(c,'/admin/finish-profiles/default',version='0',profile_id=v['id']).status_code==302
+    assert post(c,f'/parts/{pid}/variants',label='Mirror',material_id=str(mid),version='0',active='1',reason='Approved mirror').status_code==302
+    plain=json.loads(rows(app,"SELECT detail FROM auth_events WHERE action='part_variant_saved' ORDER BY id DESC")[0][0])['id']
+    sign_in(c,'planner')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/part_variants.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,pid=pid,material=mid,variant=v['id'],plain=plain,shared=True,label=v['label'])),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+        saved=json.loads(rows(app,"SELECT detail FROM intake_events WHERE action='part_variant_selected' ORDER BY id DESC")[0][0])
+        assert saved['label']==v['label'] and saved['selection_kind']=='production_finish_profile'
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_nondefault_finish_is_prominent_on_tv_and_traveler(app):
+    from test_production_finishes import shared
+    from test_part_variants import selected
+    from test_intake import receive,decision,rv
+    from test_workflow import create_ticket
+    c,pid,mid,v,_=shared(app);sign_in(c,'planner')
+    rid=receive(c,material_id=str(mid),**selected(v)).location.split('/')[-1]
+    assert decision(app,c,rid).status_code==302
+    tid=create_ticket(c,request_id=rid,request_version=rv(app,rid)).location.split('/')[-1]
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/finish_attention.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,tid=tid)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_parts_category_browser_bulk_move_and_filters(app):
+    from test_part_categories import category
+    from test_parts import add_part
+    c=app.test_client();sign_in(c,'admin')
+    root=category(app,c,'Strikes');leaf=category(app,c,'Bent',root)
+    add_part(c,pn='STRIKE',revision='A');add_part(c,pn='STRIKE',revision='B')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/part_categories.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,category=leaf)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_management_results_filters_refresh_and_tablet(app):
+    from test_lots import setup,accept
+    c,tid,units,ops=setup(app,total=100,size=50)
+    accept(app,c,units[0]['id'],ops)
+    sign_in(c,'admin')
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/management_results.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_management_role_browser_navigation(app):
+    from test_management_role import manager
+    c=manager(app)
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/management_role.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value)),capture_output=True,text=True,timeout=90)
+        assert result.returncode==0,result.stdout+result.stderr
+    finally:
+        server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_partial_fulfillment_tablet(app):
+    from test_lots import setup,accept
+    c,tid,units,ops=setup(app,total=100,size=100)
+    accept(app,c,units[0]['id'],ops)
+    sign_in(c,'planner');planner=c.get_cookie('session').value
+    sign_in(c,'operator');operator=c.get_cookie('session').value
+    server=make_server('127.0.0.1',0,app,threaded=True)
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    try:
+        result=subprocess.run(['node','tests/browser/partial_fulfillment.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',planner=planner,operator=operator,tid=tid)),capture_output=True,text=True,timeout=90)
         assert result.returncode==0,result.stdout+result.stderr
     finally:
         server.shutdown();worker.join(timeout=5);server.server_close()

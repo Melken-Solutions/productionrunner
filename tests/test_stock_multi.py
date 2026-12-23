@@ -105,3 +105,38 @@ def test_multi_finishes_preserve_per_line_snapshot(app):
     sign_in(c,'operator');assert post(c,r.location,**picks(app)).status_code==302
     details=[json.loads(r[0]) for r in rows(app,"SELECT detail FROM events WHERE action='stock_pick_verified' ORDER BY id")]
     assert details[0]['variant']['label']=='Black' and details[1]['variant'] is None
+
+
+@pytest.mark.parametrize('purpose',['order','stock'])
+def test_planner_creates_inline_ship_to_once(app,purpose):
+    c,ids,data=setup(app)
+    data.update(destination_id='new',destination_name='New customer',destination_address='42 Shipping Lane',purpose=purpose)
+    r=post(c,'/stock/new',**data)
+    assert r.status_code==302
+    assert post(c,'/stock/new',**data).location==r.location
+    assert len(rows(app,"SELECT id FROM shipping_destinations WHERE name='New customer'"))==1
+    assert len(rows(app,"SELECT id FROM shipping_events WHERE action='destination_created' AND detail LIKE '%42 Shipping Lane%'"))==1
+    assert [r[0] for r in rows(app,'SELECT purpose FROM shipping_plans')]==[purpose,purpose]
+    c.get('/stock/new')
+    with c.session_transaction() as session:data['token']=session['stock_token']
+    assert post(c,'/stock/new',**data).status_code==302
+    assert len(rows(app,"SELECT id FROM shipping_destinations WHERE name='New customer'"))==1
+
+
+def test_inline_destination_atomic_validation(app):
+    c,ids,data=setup(app)
+    data.update(destination_id='new',destination_name='New customer',destination_address='42 Shipping Lane')
+    assert post(c,'/stock/new',**(data|dict(part_id=[ids[0],'missing']))).status_code==400
+    assert len(rows(app,'SELECT id FROM shipping_destinations'))==1
+    assert not rows(app,'SELECT id FROM tickets')
+    for overrides in [dict(destination_address=''),dict(destination_name=''),dict(purpose='invalid')]:
+        assert post(c,'/stock/new',**(data|overrides)).status_code==400
+    assert len(rows(app,'SELECT id FROM shipping_destinations'))==1
+
+
+def test_inline_destination_preserves_previous_address(app):
+    c,ids,data=setup(app)
+    data.update(destination_id='new',destination_name='Customer A',destination_address='Different address')
+    assert post(c,'/stock/new',**data).status_code==302
+    assert rows(app,'SELECT address FROM shipping_destinations WHERE id=1')[0][0]=='123 Main Street'
+    assert len(rows(app,'SELECT id FROM shipping_destinations'))==2

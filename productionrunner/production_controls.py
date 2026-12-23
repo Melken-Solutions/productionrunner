@@ -5,6 +5,8 @@ from .serials import update_unit_state
 
 
 def require_active(conn, tenant_id, ticket_id):
+    if conn.execute("SELECT 1 FROM events WHERE tenant_id=? AND ticket_id=? AND action='stock_closed_short'", (tenant_id,ticket_id)).fetchone():
+        abort(409, 'This stock order was closed short. No further work is allowed.')
     if conn.execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?', (tenant_id, ticket_id)).fetchone():
         abort(409, 'This ticket is cancelled. No further production or inspection is allowed.')
 
@@ -126,7 +128,7 @@ def register_controls(app, db, roles_required, now, lock_ticket):
         case = get_case(case_id)
         ticket = db().execute('SELECT * FROM tickets WHERE tenant_id=? AND id=?', (g.tenant['id'], case['ticket_id'])).fetchone()
         from .inspection_policy import assessment
-        status=assessment(db(),g.tenant['id'],case['ticket_id'],g.user['id'],case['unit_id'])
+        status=assessment(db(),g.tenant['id'],case['ticket_id'],g.user['id'],case['unit_id'],rework=True)
         return render_template('rework.html', case=case, ticket=ticket, independent=status['allowed'],inspection_status=status)
 
     @app.post('/rework/<int:case_id>/complete')
@@ -155,7 +157,7 @@ def register_controls(app, db, roles_required, now, lock_ticket):
             if not case['completed_by']:
                 abort(409, 'Complete the repair before reinspection.')
             from .inspection_policy import authorize
-            notes=authorize(db(),g.tenant['id'],case['ticket_id'],g.user['id'],now(),case['unit_id'])
+            notes=authorize(db(),g.tenant['id'],case['ticket_id'],g.user['id'],now(),case['unit_id'],rework=True)
             from .job_plan import evidence
             evidence(db(),g.tenant['id'],case['ticket_id'],'inspection',lambda tid,action,detail:event(tid,case['unit_id'],action,detail),case['unit_id'],passing=result=='pass')
             db().execute('UPDATE rework_cases SET inspector_id=?,result=?,inspection_notes=?,inspected_at=?,version=version+1 WHERE id=?', (g.user['id'], result, notes, now(), case_id))
@@ -170,4 +172,7 @@ def register_controls(app, db, roles_required, now, lock_ticket):
             else:
                 db().execute('UPDATE tickets SET state=?,version=version+1 WHERE tenant_id=? AND id=?', (state, g.tenant['id'], case['ticket_id']))
             event(case['ticket_id'], case['unit_id'], 'rework_inspection_' + result, f'Rework {case_id}: {notes}')
+            if state=='accepted':
+                from .local_stock import receive
+                receive(db(),g.tenant['id'],case['ticket_id'],g.user['id'],now(),case['unit_id'])
         return redirect(url_for('rework_detail', case_id=case_id))

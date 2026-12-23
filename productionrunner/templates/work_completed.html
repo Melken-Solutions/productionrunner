@@ -1,12 +1,18 @@
 {% extends 'shop_base.html' %}
-{% block shop_content %}
+{% block shop_content %}{% set shelf=shelf_destination(ticket,unit|default(none)) %}
 <section class="card work-receipt" aria-label="Saved completion">
   <p class="eyebrow">Saved · {{ saved.completed_at[:16]|replace('T',' ') }} UTC</p>
   <h1>Completion recorded</h1>
   <p class="work-identity">{{ ticket.pn }} · Rev {{ ticket.revision }}{% set kind=job_part_type(ticket) %}{% if kind %} · {{ kind|capitalize }}{% endif %}</p>
   <p>{{ unit.serial if unit else ticket.id }} · {{ saved.operation_name }}</p>
   <p>Recorded by {{ saved.operator_name }} at {{ saved.station_name or 'recorded station' }}.</p>
-  <p>Keep the traveler with the material. This confirms the operation, not final inspection or shipment.</p>
+  {% if shelf %}
+  {% set state=(unit or ticket).state %}
+  {% if state=='accepted' %}<p><strong>Put away on shelf · {{ shelf }}</strong></p>
+  {% elif state=='awaiting_inspection' %}<p>Next step · Final inspection before shelf storage at {{ shelf }}.</p>
+  {% elif state=='held' %}<p>On hold · Keep these pieces separate.</p>
+  {% else %}<p>Keep the traveler with the material for the next operation.</p>{% endif %}
+  {% else %}<p>Keep the traveler with the material. {% if quality_level(ticket.id)=='none' %}No QC is required. Finished production is available for packing; shipment is recorded separately.{% else %}This confirms the operation, not final inspection or shipment.{% endif %}</p>{% endif %}
   {% if next_task %}
   <div class="next-station-task">
     <h2>{{ 'Continue this traveler' if next_task.code==code else 'Next job at this station' }}</h2>

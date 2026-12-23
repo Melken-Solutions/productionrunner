@@ -53,7 +53,7 @@ def register_serials(app, db, roles_required, now):
     def unit_event(unit, action, detail):
         entry = db().execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',
                              (unit['tenant_id'], unit['ticket_id'], g.user['id'], action,
-                              f"{unit['id']} · Serial {unit['serial']}: {detail}", now()))
+                              detail if action=='production_completed_without_qc' else f"{unit['id']} · Serial {unit['serial']}: {detail}", now()))
         db().execute('INSERT INTO unit_event_links VALUES(?,?,?,?)',
                      (unit['tenant_id'], unit['ticket_id'], unit['id'], entry.lastrowid))
 
@@ -115,7 +115,8 @@ def register_serials(app, db, roles_required, now):
             finish_work(db(),unit['tenant_id'],ticket,operation,g.user['id'],now(),lambda tid,action,detail:unit_event(unit,action,detail),unit)
             db().execute('INSERT INTO unit_completions VALUES(?,?,?,?,?,?)',
                          (unit['tenant_id'], unit['ticket_id'], unit_id, operation['id'], g.user['id'], now()))
-            update_unit_state(db(), unit, 'in_progress' if len(remaining) > 1 else 'awaiting_inspection')
+            from .quality_levels import finish_state
+            update_unit_state(db(), unit, 'in_progress' if len(remaining) > 1 else finish_state(db(),unit['tenant_id'],unit['ticket_id'],lambda tid,action,detail:unit_event(unit,action,detail),unit_id))
             attribution = snapshot(db(), unit['tenant_id'], unit['ticket_id'], operation['id'], g.user['id'], now(), unit_id)
             unit_event(unit, 'unit_operation_completed', f"{operation['sequence']}: {operation['name']}. Quantity {quantity(db(),g.tenant['id'],unit_id)}. {attribution}")
         if request.form.get('shop_floor') == '1':
@@ -141,6 +142,9 @@ def register_serials(app, db, roles_required, now):
                          (unit['tenant_id'], unit['ticket_id'], unit_id, g.user['id'], result, notes, now()))
             update_unit_state(db(), unit, 'accepted' if result == 'pass' else 'held')
             unit_event(unit, 'unit_inspection_' + result, notes)
+            if result=='pass':
+                from .local_stock import receive
+                receive(db(),g.tenant['id'],unit['ticket_id'],g.user['id'],now(),unit_id)
         if request.form.get('touch_inspection')=='yes':return redirect(url_for('inspection_work',code=unit_id))
         return redirect(url_for('unit_detail', unit_id=unit_id))
 

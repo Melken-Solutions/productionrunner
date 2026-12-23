@@ -83,6 +83,7 @@ def test_configuration_roles_conflicts_and_tenant_boundary(app):
 
 def test_duplicate_reference_warning_and_missing_path_gate(app):
  c,plan=setup(app);p=configure(app,c)
+ configure(app,c,name='Second ERP workflow')  # Ambiguous sources still require a choice.
  rid=receive(c,source='erp',source_reference='',**payload(plan)).location.split('/')[-1]
  assert decision(app,c,rid).status_code==409
  args=dict(source='erp',source_reference='',erp_present='yes',erp_path=p['id'],erp_production_order='00099')
@@ -90,3 +91,54 @@ def test_duplicate_reference_warning_and_missing_path_gate(app):
  second=receive(c,**args,**payload(plan)).location
  assert first.encode() in c.get(second).data
  assert b'This production order also appears' in c.get(second).data
+
+
+def test_source_defaults_fill_workflow_without_planner_path_choice(app):
+ c,plan=setup(app);standard=configure(app,c)
+ urgent=configure(app,c,source='smartsheet',sales_order_required='approval')
+ r=receive(c,source='erp',erp_present='yes',erp_production_order='123',**payload(plan));assert r.status_code==302
+ rid=r.location.split('/')[-1]
+ from productionrunner.erp import saved
+ with connect(app.config['DATABASE']) as db:assert saved(db,1,rid)['path_id']==standard['id']
+ r=receive(c,source='smartsheet',erp_present='yes',**payload(plan));assert r.status_code==302
+ rid=r.location.split('/')[-1]
+ with connect(app.config['DATABASE']) as db:assert saved(db,1,rid)['path_id']==urgent['id']
+ assert decision(app,c,rid).status_code==409  # Automatic workflow never bypasses required SO.
+ alternative=configure(app,c,name='Alternate ERP')
+ sign_in(c,'admin')
+ data=dict(action='source_defaults',version=str(cfg(app)['version']),default_erp=alternative['id'],default_smartsheet=urgent['id'],reason='Choose source defaults')
+ assert post(c,'/admin/erp',**data).status_code==302
+ sign_in(c,'planner')
+ r=receive(c,source='erp',erp_present='yes',**payload(plan));assert r.status_code==302
+ with connect(app.config['DATABASE']) as db:assert saved(db,1,r.location.split('/')[-1])['path_id']==alternative['id']
+ assert post(c,'/admin/erp',**data).status_code==403
+ sign_in(c,'admin');data.update(version=str(cfg(app)['version']),default_erp=urgent['id'])
+ assert post(c,'/admin/erp',**data).status_code==400
+
+
+def test_browser_source_rules(app):
+ import os,pytest,subprocess
+ if os.environ.get('PR_BROWSER_TESTS')!='1':pytest.skip('Opt-in browser test')
+ from threading import Thread
+ from werkzeug.serving import make_server
+ c,plan=setup(app);standard=configure(app,c);urgent=configure(app,c,source='smartsheet',sales_order_required='approval')
+ server=make_server('127.0.0.1',0,app,threaded=True);worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+ try:
+  r=subprocess.run(['node','tests/browser/source-workflows.cjs'],input=json.dumps(dict(base=f'http://127.0.0.1:{server.server_port}',cookie=c.get_cookie('session').value,standard=standard['id'],urgent=urgent['id'])),capture_output=True,text=True,timeout=60)
+  assert r.returncode==0,r.stdout+r.stderr
+ finally:server.shutdown();worker.join(timeout=5);server.server_close()
+
+
+def test_delivery_defaults_belong_to_each_organization(app):
+ c,plan=setup(app);sign_in(c,'admin')
+ data=dict(action='source_defaults',version='0',delivery_erp='customer',delivery_smartsheet='warehouse',reason='Our delivery process')
+ assert post(c,'/admin/erp',**data).status_code==302
+ with connect(app.config['DATABASE']) as db:
+  assert settings(db,1)['delivery_defaults']['erp']=='customer'
+  assert settings(db,2).get('delivery_defaults',{})=={}
+ page=c.get('/requests/new')
+ assert b'"erp": "customer"' in page.data
+ data['version']=str(cfg(app)['version']);data['delivery_erp']='invalid'
+ assert post(c,'/admin/erp',**data).status_code==400
+ sign_in(c,'planner');data['delivery_erp']='warehouse'
+ assert post(c,'/admin/erp',**data).status_code==403

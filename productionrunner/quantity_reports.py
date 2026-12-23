@@ -16,12 +16,27 @@ def records(conn,tenant,metric,start,end):
         ("SELECT t.id AS ticket_id,t.pn,t.revision,COALESCE(l.quantity,1) AS quantity,s.serial AS traveler,o.name AS operation,c.completed_at AS recorded_at,u.username FROM unit_completions c JOIN tickets t ON t.tenant_id=c.tenant_id AND t.id=c.ticket_id JOIN operations o ON o.tenant_id=c.tenant_id AND o.id=c.operation_id JOIN serial_units s ON s.tenant_id=c.tenant_id AND s.id=c.unit_id LEFT JOIN production_lots l ON l.tenant_id=c.tenant_id AND l.unit_id=c.unit_id JOIN users u ON u.id=c.actor_id WHERE c.tenant_id=? AND c.completed_at>=? AND c.completed_at<?")]
     if metric=='accepted':
         queries.append("SELECT t.id AS ticket_id,t.pn,t.revision,CASE WHEN r.unit_id IS NULL THEN t.quantity ELSE COALESCE(l.quantity,1) END AS quantity,COALESCE(s.serial,'') AS traveler,'Accepted after rework' AS operation,r.inspected_at AS recorded_at,u.username FROM rework_cases r JOIN tickets t ON t.tenant_id=r.tenant_id AND t.id=r.ticket_id LEFT JOIN serial_units s ON s.tenant_id=r.tenant_id AND s.id=r.unit_id LEFT JOIN production_lots l ON l.tenant_id=r.tenant_id AND l.unit_id=r.unit_id JOIN users u ON u.id=r.inspector_id WHERE r.tenant_id=? AND r.result='pass' AND r.inspected_at>=? AND r.inspected_at<? AND NOT EXISTS(SELECT 1 FROM rework_cases x WHERE x.tenant_id=r.tenant_id AND x.ticket_id=r.ticket_id AND (x.unit_id=r.unit_id OR (x.unit_id IS NULL AND r.unit_id IS NULL)) AND x.result='pass' AND x.id<r.id) AND NOT EXISTS(SELECT 1 FROM inspections i WHERE r.unit_id IS NULL AND i.tenant_id=r.tenant_id AND i.ticket_id=r.ticket_id AND i.result='pass') AND NOT EXISTS(SELECT 1 FROM unit_inspections i WHERE i.tenant_id=r.tenant_id AND i.unit_id=r.unit_id AND i.result='pass')")
-    return sorted([dict(r) for sql in queries for r in conn.execute(sql,(tenant,start,end))],key=lambda r:(r['recorded_at'],r['ticket_id'],r['traveler']))
+    output=[dict(r) for sql in queries for r in conn.execute(sql,(tenant,start,end))]
+    if metric=='accepted':
+        releases=conn.execute("SELECT e.ticket_id,e.detail,e.created_at AS recorded_at,t.pn,t.revision,u.username FROM events e JOIN tickets t ON t.tenant_id=e.tenant_id AND t.id=e.ticket_id JOIN users u ON u.id=e.actor_id WHERE e.tenant_id=? AND e.action='production_completed_without_qc' ORDER BY e.id",(tenant,)).fetchall()
+        for row in releases:
+            detail=json.loads(row['detail']);uid=detail['unit_id']
+            unit=conn.execute('SELECT serial FROM serial_units WHERE tenant_id=? AND id=?',(tenant,uid)).fetchone() if uid else None
+            traveler=unit['serial'] if unit else ''
+            # A later split or rework must not count already-produced pieces twice.
+            from .lots import ancestors
+            covered={traveler}
+            for descendant in conn.execute('SELECT id,serial FROM serial_units WHERE tenant_id=? AND ticket_id=?',(tenant,row['ticket_id'])):
+                if uid is None or uid in ancestors(conn,tenant,descendant['id']):covered.add(descendant['serial'])
+            output=[r for r in output if not (r['ticket_id']==row['ticket_id'] and r['traveler'] in covered and r['operation']=='Accepted after rework')]
+            if start<=row['recorded_at']<end:
+                output.append(dict(ticket_id=row['ticket_id'],pn=row['pn'],revision=row['revision'],quantity=detail['quantity'],traveler=traveler,operation='Production completed — QC not required',recorded_at=row['recorded_at'],username=row['username']))
+    return sorted(output,key=lambda r:(r['recorded_at'],r['ticket_id'],r['traveler']))
 
 
 def register(app,db,roles_required):
     @app.get('/admin/reports/quantity')
-    @roles_required('admin')
+    @roles_required('admin','management')
     def quantity_report():
         today=datetime.now(timezone.utc).date()
         try:

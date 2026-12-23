@@ -9,12 +9,17 @@ from .stock_orders import info as stock_info
 
 def overview(conn, tenant, ticket, user, roles, station=None):
     tid=ticket['id'];roles=set(roles)
+    from .local_stock import job
+    destination=job(conn,tenant,tid) or {}
+    local=destination.get('local')
     delivery=progress(conn,tenant,ticket)
     data=load(conn,tenant,[tid])[tid]
     summary=quantities(conn,tenant,ticket,delivery,data)
     cancelled=bool(conn.execute('SELECT 1 FROM ticket_cancellations WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone())
     plan=current(conn,tenant,tid);stock=stock_info(conn,tenant,tid)
     source=conn.execute('SELECT source_reference,destination,required_date FROM intake_requests WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchone()
+    if source and destination.get('name'):
+        source=dict(source,destination=destination['name']+(' · Local Stock' if local else ''))
     station_row=conn.execute('SELECT id,name FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,station)).fetchone() if station else None
     station=station_row['id'] if station_row else None
     result=dict(summary=summary,remaining=delivery['remaining'],source=source or stock,station=station_row,stock=bool(stock),
@@ -22,7 +27,7 @@ def overview(conn, tenant, ticket, user, roles, station=None):
     def action(label,endpoint,**args):
         result['action']=dict(label=label,url=url_for(endpoint,**args))
     def stage_here(stage):
-        return not station or not plan or plan['data'].get(stage,{}).get('station_id')==station
+        return not (local and stage in {'packing','shipping'}) and (not station or not plan or plan['data'].get(stage,{}).get('station_id')==station)
     def inspect(code,unit=None):
         from .inspection_policy import assessment
         if 'inspector' in roles and assessment(conn,tenant,tid,user,unit)['allowed']:
@@ -33,7 +38,16 @@ def overview(conn, tenant, ticket, user, roles, station=None):
         from .job_messages import threads
         conversations=[r for r in threads(conn,tenant,user,roles,station) if r['ticket_id']==tid]
         result['messages']=dict(open=sum(r['status']!='resolved' for r in conversations),unread=sum(bool(r['latest'] and r['latest']>r['seen']) for r in conversations))
-    if cancelled or delivery['closed']:
+    if local and not cancelled and not delivery['closed'] and roles & {'planner','admin'}:
+        result['can_manage_stock']=True
+        if delivery['stored']:
+            from .stock_close import blocker
+            result['stock_blocker']=blocker(conn,tenant,ticket,delivery)
+    if delivery.get('short'):
+        from .stock_close import closure
+        result['status']='Closed short'
+        result['closure']=closure(conn,tenant,tid)
+    elif cancelled or delivery['closed']:
         result['note']='Historical job. Review its records below.'
     elif not released(conn,tenant,tid):
         result['status']='Awaiting release'

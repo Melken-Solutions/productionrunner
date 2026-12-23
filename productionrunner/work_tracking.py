@@ -33,6 +33,8 @@ def open_sessions(conn,tenant):
 
 def contributed(conn,tenant,tid,uid,user):
     from .lots import ancestors
+    from .partial_fulfillment import converted
+    if uid and converted(conn,tenant,tid) and contributed(conn,tenant,tid,None,user):return True
     if uid is None:
         sources=conn.execute('SELECT unit_id FROM lot_batch_sources WHERE tenant_id=? AND ticket_id=?',(tenant,tid)).fetchall()
         for source in sources:
@@ -105,6 +107,8 @@ def finish_work(conn,tenant,ticket,operation,user,stamp,event,unit=None):
 def register_work_tracking(app,db,roles_required,now,event):
     from .quantity_reports import register as register_quantity_reports
     register_quantity_reports(app,db,roles_required)
+    from .management_results import register as register_management_results
+    register_management_results(app,db,roles_required)
     app.config.setdefault('WORK_CLOCK',now)
 
     def reasons():return list(REASONS)+[r[0] for r in db().execute('SELECT name FROM work_reasons WHERE tenant_id=? ORDER BY name',(g.tenant['id'],)) if r[0] not in REASONS]
@@ -191,6 +195,11 @@ def register_work_tracking(app,db,roles_required,now,event):
                 else:
                     db().execute("UPDATE tickets SET state='in_progress',version=version+1 WHERE tenant_id=? AND id=?",(g.tenant['id'],ticket['id']))
             return redirect(url_for('station_work',code=code))
+        from .stock_close import closure
+        row=db().execute('SELECT ticket_id FROM active_serial_units WHERE tenant_id=? AND id=?',(g.tenant['id'],code)).fetchone() if code.startswith('JR-U-') else None
+        tid=row['ticket_id'] if row else code
+        if closure(db(),g.tenant['id'],tid):
+            return redirect(url_for('ticket_detail',ticket_id=tid))
         ticket,unit,op=target(code)
         active=next((s for s in open_sessions(db(),g.tenant['id']) if s['ticket_id']==ticket['id'] and s['unit_id']==(unit['id'] if unit else None)),None)
         from .job_plan import first_piece_passed
@@ -276,7 +285,7 @@ def register_work_tracking(app,db,roles_required,now,event):
         return render_template('work_session.html',work=session,entries=entries,corrections=corrections,active=next((s for s in open_sessions(db(),g.tenant['id']) if s['id']==sid),None))
 
     @app.get('/admin/reports/work')
-    @roles_required('admin')
+    @roles_required('admin','management')
     def work_report():
         today=instant(clock()).date()
         try:

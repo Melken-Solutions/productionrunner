@@ -45,7 +45,7 @@ def test_outside_variant_cannot_release_without_exact_process(app):
     outside=dict(outside_required='yes',outside_vendor='Coater',outside_service='Powder coat',outside_instructions='Coat black per drawing',outside_inspection_requirements='Verify black coverage',outside_due_date='2030-01-01',outside_reference='PO-2')
     assert post(c,f'/requests/{rid}/edit',**(FIELDS|selected(v)|outside|dict(version=rv(app,rid),reason='Apply outside plan'))).status_code==302
     assert decision(app,c,rid).status_code==302
-    result=create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='2',route='Cut | Cut\nPowder coat | Coat')
+    result=create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='2',route='Cut | Cut\nPowder coat | Coat\nAssembly | Assemble')
     assert result.status_code==302,result.data
     assert rows(app,'SELECT service FROM outside_steps')[0][0]=='Powder coat'
 
@@ -98,7 +98,7 @@ def test_variant_finishing_cannot_be_removed_from_job(app):
     c,pid,mid,data,v=setup(app,True)
     outside=dict(outside_required='yes',outside_vendor='Coater',outside_service='Powder coat',outside_instructions='Coat black per drawing',outside_inspection_requirements='Verify black coverage',outside_due_date='2030-01-01')
     rid=receive(c,**(selected(v)|outside)).location.split('/')[-1];assert decision(app,c,rid).status_code==302
-    result=create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='2',route='Cut | Cut\nPowder coat | Coat');assert result.status_code==302
+    result=create_ticket(c,request_id=rid,request_version=rv(app,rid),outside_sequence='2',route='Cut | Cut\nPowder coat | Coat\nAssembly | Assemble');assert result.status_code==302
     from productionrunner.database import connect
     from productionrunner.part_variants import require_service
     from werkzeug.exceptions import Conflict

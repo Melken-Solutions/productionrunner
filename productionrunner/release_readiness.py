@@ -81,7 +81,8 @@ def ticket_checks(conn,tenant,ticket):
     add('DXF',not required or dxf,'Required DXF must be attached.' if required else 'Not required by the saved plan.','ticket_detail')
     material=ticket_material(conn,tenant,tid)
     add('Material',material,'Review the selected material.' if material else 'No material selected; verify whether this job needs one.','ticket_detail',True)
-    for stage in ('inspection','packing','shipping'):
+    from .local_stock import stages
+    for stage in stages(conn,tenant,tid=tid):
         cfg=plan['data'].get(stage,{}) if plan else {}
         station=conn.execute('SELECT name FROM stations WHERE tenant_id=? AND id=? AND active=1',(tenant,cfg.get('station_id'))).fetchone()
         add(stage.capitalize()+' station and checks',station and station['name']==cfg.get('station_name') and cfg.get('criteria'),'Choose an active station and save its acceptance criteria.')

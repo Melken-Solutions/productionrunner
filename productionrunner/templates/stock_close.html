@@ -1,0 +1,33 @@
+{% if workspace.closure %}
+  {% set close=workspace.closure %}
+  <p role="status"><strong>{{ close.stored }} of {{ close.ordered }} put away at {{ close.destination }} · {{ close.short }} short</strong><br>
+    {{ close.reason }}{% if close.note %} — {{ close.note }}{% endif %} · {{ close.username }} · {{ close.date }}</p>
+{% elif workspace.can_manage_stock %}
+  {% if workspace.summary.get('stored') %}
+    <details>
+      <summary>Close short · {{ workspace.remaining }} left</summary>
+      {% set problem=workspace.stock_blocker %}
+      {% if problem %}<p>{{ problem }}</p>{% else %}
+      <p>{{ workspace.summary.stored }} of {{ ticket.quantity }} put away. Closing ends work on the remaining {{ workspace.remaining }}. Inventory stays unchanged.</p>
+      <form class="stack" method="post" action="{{ url_for('close_stock_short',ticket_id=ticket.id) }}">
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <input type="hidden" name="version" value="{{ ticket.version }}">
+        <input type="hidden" name="short" value="{{ workspace.remaining }}">
+        <label>Reason for shortfall<select required name="short_reason"><option value="">Choose a reason</option>
+          {% for reason in stock_close_reasons %}<option>{{ reason }}</option>{% endfor %}</select></label>
+        <label>Details (required for Other)<input name="short_note" maxlength="500"></label>
+        <button>Close order {{ workspace.remaining }} short</button>
+      </form>
+      {% endif %}
+    </details>
+  {% elif ticket.tracking=='batch' and ticket.quantity>1 and dispatch_released(ticket) and not is_lot_job(ticket.id) %}
+    <details><summary>Producing fewer pieces?</summary>
+      <p>Stop active work first. Enable partial production to record the actual quantity. Once those pieces are in stock, choose Close short.</p>
+      <form method="post" action="{{ url_for('allow_partials',ticket_id=ticket.id) }}">
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <input type="hidden" name="version" value="{{ ticket.version }}">
+        <button>Enable partial production</button>
+      </form>
+    </details>
+  {% endif %}
+{% endif %}

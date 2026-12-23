@@ -6,12 +6,20 @@ await page.locator('[name=part_id]').selectOption(i.parts[0]);await page.locator
 await page.getByRole('button',{name:'Add another part'}).click();
 await page.locator('[name=part_id]').nth(1).selectOption(i.parts[1]);await page.locator('[name=quantity]').nth(1).fill('8');
 await page.locator('[name=source]').selectOption('erp');await page.getByLabel('Source / ERP order reference').fill('SO-TABLET');await page.locator('[name=destination_id]').selectOption('1');
+if(i.newDestination){
+await page.locator('[name=destination_id]').selectOption('new');
+await page.getByLabel('Recipient / location name').fill('Tablet customer');
+await page.getByLabel('Full ship-to address').fill('42 Shipping Lane');
+await page.locator('[name=purpose]').selectOption('stock');
+}
 assert.equal(await page.locator('[name=destination]').isVisible(),false);
 await page.locator('[name=approved_stock]').check();
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 await page.getByRole('button',{name:'Create pick list',exact:true}).click();await page.getByRole('heading',{name:'Stock pick list',exact:true}).waitFor();
+await page.waitForLoadState('load');
 assert.equal(await page.locator('[name=job]').count(),2);
-await page.getByLabel('Select all ready picks').check();await page.getByRole('button',{name:'Confirm selected picks',exact:true}).click();
+await page.getByLabel('Select all ready picks').check();
+assert.equal(await page.locator('[name=job]:checked').count(),2);await page.getByRole('button',{name:'Confirm selected picks',exact:true}).click();
 await page.getByRole('heading',{name:'Pack together · SO-TABLET'}).waitFor();
 assert.ok(await page.getByRole('button',{name:'Pack selected jobs together',exact:true}).isVisible());
 assert.deepEqual(errors,[]);

@@ -120,6 +120,7 @@ def register(app,db,roles_required,now):
                 chosen=next((p for p in cfg['paths'] if p['id']==erp_data['path_id']),None)
                 if chosen:fields['source']=chosen['source']
                 erp.path_for(cfg,erp_data,fields['source'])
+            erp_data=erp.apply_source(erp.settings(db(),g.tenant['id']),erp_data,fields['source'])
             db().execute('INSERT INTO intake_requests(id,tenant_id,'+','.join(EDIT_FIELDS)+',created_by,created_at) VALUES('+','.join('?' for _ in range(len(EDIT_FIELDS)+4))+')',(rid,g.tenant['id'],*(fields[k] for k in EDIT_FIELDS),g.user['id'],now()))
             from .part_variants import save as save_variant
             save_variant(db(),g.tenant['id'],g.user['id'],rid,data['variant'],now())

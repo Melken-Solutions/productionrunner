@@ -1,4 +1,4 @@
-{% set target=shipment_target(ticket) %}
+{% set target=none if shelf_destination(ticket,unit|default(none)) else shipment_target(ticket) %}
 {% if target and not cancellation_for(ticket) %}
 <section class="card shipment-target" aria-label="Next shipment target">
 <p class="eyebrow">PRODUCE &amp; SHIP IN STAGES{% if target.hot_priority %} · HOT {{ target.hot_priority }}{% endif %}</p>

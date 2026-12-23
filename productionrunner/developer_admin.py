@@ -121,6 +121,9 @@ def register_developer(app, db, now):
         if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', slug):
             abort(400, 'Use a lowercase organization code containing letters, digits or hyphens.')
         username, hashed = new_admin_credentials()
+        from .quality_levels import PLANS
+        plan=request.form.get('plan','essentials')
+        if plan not in PLANS:abort(400,'Choose a subscription plan.')
         with db():
             lock()
             try:
@@ -128,6 +131,7 @@ def register_developer(app, db, now):
             except sqlite3.IntegrityError:
                 abort(409, 'Organization sign-in code already exists.')
             user_id = create_admin(tenant.lastrowid, username, hashed, reason)
+            event('quality_plan_saved',json.dumps(dict(plan=plan,reason=reason)),tenant.lastrowid)
             event('organization_created', json.dumps(dict(name=name,slug=slug,admin_user_id=user_id,reason=reason)), tenant.lastrowid)
         return redirect(url_for('developer_organization', tenant_id=tenant.lastrowid))
 
@@ -142,7 +146,38 @@ def register_developer(app, db, now):
     def developer_organization(tenant_id):
         org = organization(tenant_id)
         members = db().execute('SELECT u.id,u.username,m.roles,COALESCE(c.version,0) AS version FROM memberships m JOIN users u ON u.id=m.user_id LEFT JOIN membership_controls c ON c.tenant_id=m.tenant_id AND c.user_id=m.user_id WHERE m.tenant_id=? ORDER BY u.username', (tenant_id,)).fetchall()
-        return render_template('developer_organization.html', organization=org, members=members)
+        from .inventory import config as inventory_config
+        from .quality_levels import subscription,PLANS
+        return render_template('developer_organization.html', organization=org, members=members, inventory_config=inventory_config(db(),tenant_id),subscription=subscription(db(),tenant_id),plans=PLANS)
+
+    @app.post('/developer/organizations/<int:tenant_id>/quality-plan')
+    @required
+    def developer_quality_plan(tenant_id):
+        from .quality_levels import subscription,PLANS
+        plan=request.form.get('plan')
+        if plan not in PLANS:abort(400,'Choose a subscription plan.')
+        if request.form.get('confirm')!='yes':abort(400,'Confirm the agreed subscription change.')
+        with db():
+            lock()
+            organization(tenant_id)
+            old=subscription(db(),tenant_id)
+            if request.form.get('version')!=str(old['version']):abort(409,'Plan changed. Reload before saving.')
+            if old['plan']!=plan:
+                event('quality_plan_saved',json.dumps(dict(plan=plan,before=old['plan'],reason='Agreed subscription change')),tenant_id)
+        return redirect(url_for('developer_organization',tenant_id=tenant_id))
+
+    @app.post('/developer/organizations/<int:tenant_id>/inventory/enable')
+    @required
+    def developer_enable_inventory(tenant_id):
+        if request.form.get('confirm') != 'yes':
+            abort(400, 'Confirm the Inventory add-on authorization before activation.')
+        with db():
+            lock()
+            organization(tenant_id)
+            from .inventory import config as inventory_config
+            if not inventory_config(db(),tenant_id):
+                event('inventory_enabled', json.dumps(dict(reason='Inventory add-on authorized; counts may be entered as needed')),tenant_id)
+        return redirect(url_for('developer_organization',tenant_id=tenant_id))
 
     @app.post('/developer/organizations/<int:tenant_id>/profile')
     @required

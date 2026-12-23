@@ -85,15 +85,17 @@ def test_outside_step_copies_at_planned_position(app):
  assert len(rows(app,'SELECT * FROM operation_assignments'))==2
 
 
-def test_outside_processing_follows_internal_work(app):
+def test_outside_processing_preserves_planner_position(app):
  c,plan=setup(app)
- plan['steps'].insert(0,dict(name='Coating',instructions='Coat',criteria='Check finish',station_id=0,outside=True,first_piece=False))
+ plan['steps'].insert(1,dict(name='Coating',instructions='Coat',criteria='Check finish',station_id=0,outside=True,first_piece=False))
  outside=dict(outside_required='yes',outside_vendor='Coater',outside_service='Clear coating',outside_instructions='Protect threads',outside_inspection_requirements='Verify coverage',outside_due_date='2026-12-01')
  rid=receive(c,**payload(plan),**outside).location.split('/')[-1]
  saved=json.loads(rows(app,'SELECT data FROM request_job_plans')[0][0])
- assert [s['name'] for s in saved['steps']]==['Cut','Drill','Clear coating']
- assert saved['steps'][-1]['instructions']=='Protect threads'
+ assert [s['name'] for s in saved['steps']]==['Cut','Clear coating','Drill']
+ assert saved['steps'][1]['instructions']=='Protect threads'
  assert decision(app,c,rid).status_code==302
+ assert convert(app,c,rid).status_code==302
+ assert rows(app,'SELECT sequence FROM operations o JOIN outside_steps s ON s.operation_id=o.id')[0][0]==2
 
 
 def test_vendor_details_create_one_explicit_operation_without_duplicate_entry(app):

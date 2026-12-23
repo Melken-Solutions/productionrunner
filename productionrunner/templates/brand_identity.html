@@ -1,1 +1,1 @@
-{% if brand_logo_url %}<img class="brand-logo" src="{{ brand_logo_url }}" alt="{{ brand_name }} logo">{% endif %}<span class="brand-name">{{ brand_name }}</span>
+{% if brand_logo_url %}<img class="brand-logo" src="{{ brand_logo_url }}" alt="{{ brand_name }} logo"><span class="brand-name">{{ brand_name }}</span>{% elif not g.tenant %}<img class="pr-header-logo" src="{{ url_for('static',filename='brand/productionrunner-white.svg') }}" alt="ProductionRunner" width="920" height="140">{% else %}<span class="brand-name">{{ brand_name }}</span>{% endif %}

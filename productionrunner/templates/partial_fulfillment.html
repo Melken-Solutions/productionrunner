@@ -1,0 +1,1 @@
+{% if not workspace.stock and ticket.tracking=='batch' %}{% if partial_fulfillment_enabled(ticket.id) %}<p class="badge">Partial production &amp; shipping enabled</p><p>Confirm the quantity ready at each station. Accepted quantities can be packed and shipped; the balance stays open. Pack-together commitments still apply.</p>{% endif %}{% endif %}
