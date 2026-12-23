@@ -2,6 +2,10 @@
 
 Platform → Organization → Finished-goods Inventory activates this optional add-on once per organization. Organization admins and planners cannot activate it, including through direct POST requests. It is disabled by default. Activation is audited and does not backfill historical production. No upfront stockroom count is required. Admins and planners can count individual parts as needed. Count on hand records the total usable pieces physically present, including reserved or packed pieces, and calculates the adjustment. Adjustment mode accepts a signed difference. Stock changes since the count form was loaded require a refresh to prevent stale counts overwriting movements. Unrecorded stock is not assumed available; count or receive that part before reserving or shipping it.
 
+## Find and adjust stock
+
+Use **Receive stock / adjust count** above the balances for a new count or receipt. For an existing balance, search by part, revision or finish and select **Adjust** on that row. Check the current balance and choose **Count on hand** for a physical count or **Add or remove pieces** for a signed change. If a finish is no longer available, review its catalog settings before adjusting. Expand reserved orders or stock movement history below the balances when needed.
+
 ## Flow
 
 - Final inspection acceptance, or last-operation completion under No QC, adds finished production to on hand once. Intermediate operations do not add stock. The existing production evidence remains the source of truth.

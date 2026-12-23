@@ -1,0 +1,40 @@
+.stock-tools,.stock-heading,.stock-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stock-tools{position:sticky;top:0;z-index:3;align-items:end;background:#f3f5f6;padding:12px 0}
+.stock-tools label{flex:1 1 250px}
+.stock-tools input{font-size:16px;height:48px}
+.stock-heading{justify-content:space-between}
+.stock-heading h2,.stock-form p{margin:0}
+.stock-list.card{margin-top:8px}
+.stock-list :is(td,th){padding:10px 8px;overflow-wrap:anywhere}
+.stock-list :is(td,th):nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
+.stock-list button{min-height:44px;padding:8px 14px}
+#stock-dialog{width:min(640px,94vw);max-height:90dvh;border:none;border-radius:14px;padding:24px;color:inherit}
+#stock-dialog::backdrop{background:rgb(16 44 58 / 55%)}
+.stock-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.stock-form :is(select,input){min-height:46px;font-size:16px}
+.stock-form [hidden]{display:none}
+.stock-wide{grid-column:1/-1}
+.stock-actions{justify-content:end}
+.stock-form summary{cursor:pointer}
+@media(max-width:850px){
+  .stock-tools label{flex-basis:100%}
+  .stock-tools :is(button,a){flex:auto;text-align:center}
+  .stock-list.card{padding:14px}
+  .stock-list table{min-width:0}
+}
+@media(max-width:600px){
+  .stock-form{grid-template-columns:minmax(0,1fr)}
+  .stock-tools :is(button,a){font-size:14px;padding:10px}
+  .stock-list thead{display:none}
+  .stock-list tbody,.stock-list table{display:block}
+  .stock-list tr:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #dae2e6;padding:12px 0}
+  .stock-list tr td{border:0;padding:4px}
+  .stock-list td:nth-child(-n+2),.stock-list td:nth-child(6){grid-column:1/-1}
+  .stock-list td:first-child{font-weight:bold}
+  .stock-list td:nth-child(3)::before{content:"On hand"}
+  .stock-list td:nth-child(4)::before{content:"Reserved"}
+  .stock-list td:nth-child(5)::before{content:"Available"}
+  .stock-list td::before{display:block;font-size:12px;color:#526a78}
+  .stock-list button{width:100%}
+}
+@media(max-height:540px){.stock-tools{position:static}}
