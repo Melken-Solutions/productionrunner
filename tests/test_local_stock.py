@@ -61,6 +61,16 @@ def test_completed_stock_is_available_without_shipping(app,qc,serial,local,monke
         sign_in(c,'inspector')
         r=post(c,('/units/' if serial else '/tickets/')+code+'/inspect',version=v(app,code),result='pass',notes='Accepted')
         assert r.status_code==302,r.data
+    sign_in(c,'operator')
+    for path in ('/work/'+code, '/shop-floor/work/'+code, ('/units/' if serial else '/tickets/')+code):
+        page=c.get(path,follow_redirects=True)
+        assert page.status_code==200
+        assert (b'Put away on shelf' in page.data)==local, path
+        assert (b'Pack job' in page.data)==(not local), path
+    if qc=='full':
+        page=c.get('/inspection/'+code)
+        assert (b'Open packing' in page.data)==(not local)
+        assert (b'Put away on shelf' in page.data)==local
     amount=1 if serial else 2
     b=state(app)['rows'][0]
     assert (b['on_hand'],b['reserved'],b['available'])==(amount,0 if local else amount,amount if local else 0)
@@ -151,3 +161,26 @@ def test_request_keeps_history_but_workspace_uses_stock_destination(app,monkeypa
  assert view(app,tid)['source']['destination']=='FLM · Local Stock'
  with connect(app.config['DATABASE']) as db:
   assert db.execute('SELECT destination FROM intake_requests WHERE tenant_id=1 AND ticket_id=?',(tid,)).fetchone()[0]==original
+
+
+def test_shelf_lot_handoff_and_progress(app,monkeypatch):
+    from test_lots import setup,accept
+    from productionrunner import local_stock
+    assert enable(app).status_code==302
+    monkeypatch.setattr(local_stock,'request_choice',lambda *args:dict(local=True,name='FLM',destination_id=1))
+    c,tid,units,ops=setup(app,total=100)
+    accept(app,c,units[0]['id'],ops)
+    sign_in(c,'planner')
+    printed=c.get('/units/'+units[0]['id']+'/traveler')
+    assert b'Put away on shelf' in printed.data and b'Shipping ' not in printed.data
+    for suffix in ('lots','progress','plan'):
+        page=c.get(f'/tickets/{tid}/{suffix}')
+        assert page.status_code==200
+        assert b'Packing / shipping' not in page.data
+        assert b'Packing &amp; delivery' not in page.data
+        assert b'Packing &amp; shipment details' not in page.data
+        assert b'Shipping / physical departure' not in page.data
+        if suffix=='lots':
+            assert b'Shelf' in page.data and b'In stock' in page.data
+        if suffix=='progress':
+            assert b'Left to stock' in page.data and b'50 received into shelf stock' in page.data

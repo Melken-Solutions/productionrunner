@@ -103,6 +103,9 @@ def register_shop_floor(app, db, roles_required):
             matches=[r for r in travelers(db(),g.tenant['id'],int(selected)) if r['code']==code]
             available=next((r for r in matches if r['status'] in {'ready','running','paused','setup','inspection'}),None)
             if not available:
+                from .local_stock import shelf_destination
+                if not op and data['target']['state'] in {'accepted','awaiting_inspection'} and shelf_destination(db(),g.tenant['id'],data['ticket'],data['unit']):
+                    return render_template('shop_work.html',**data)
                 assigned=assignment(db(),g.tenant['id'],op['id']) if op else None
                 return render_template('station_handoff.html',**data,next_station=assigned['station_id'] if assigned else None,message='Not ready at this station',detail=matches[0]['note'] if matches else 'Next station: '+assigned['station_name']+'. Keep the traveler with the material.' if assigned else 'Production is complete. Keep the traveler with the material for inspection, packing or shipping.')
         if data['can_complete'] and (assignment(db(),g.tenant['id'],op['id']) or db().execute('SELECT 1 FROM stations WHERE tenant_id=? AND active=1',(g.tenant['id'],)).fetchone()) and not outside_step(db(),g.tenant['id'],op['id']):

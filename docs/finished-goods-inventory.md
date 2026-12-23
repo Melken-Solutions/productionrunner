@@ -44,3 +44,5 @@ Under Organization Admin → Shipping setup, classify each destination as Wareho
 ### Production to local stock
 
 Select the organization's configured Local Stock warehouse on the request. The job ends after production and its required quality acceptance, when accepted quantities are automatically received into available inventory. Packing and shipping stations/checks are not required for release and are hidden from the job's plan and workspace. Saved part templates can still carry delivery defaults for future customer orders; choosing local stock skips those stages for this request. Outside vendor return approval uses the local-stock job's inspection station. Other warehouses and customer destinations retain packing and shipping.
+
+For shelf jobs, the traveler shows **Put away on shelf** and the destination after acceptance. Move the pieces to that shelf. The system has already added them to inventory, so no extra count or confirmation is needed. **In stock** and **Left to stock** track progress across lots.

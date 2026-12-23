@@ -1,1 +1,1 @@
-{% set stock_destination=production_destination(ticket.id) %}{% if stock_destination and stock_destination.local %}<section class="card"><strong>Local Stock — {{ stock_destination.name }}</strong><p>Finished, accepted pieces go directly into available local inventory. No packing or shipping step is required for this production job. Create a Ship from stock request when these pieces need to leave this location.</p></section>{% endif %}
+{% set shelf=shelf_destination(ticket,unit|default(none)) %}{% if shelf %}<p class="badge">Shelf stock · {{ shelf }}</p>{% endif %}

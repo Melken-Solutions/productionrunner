@@ -70,6 +70,29 @@ def receive(conn,tenant,tid,user,stamp,unit=None):
     conn.execute('INSERT INTO events(tenant_id,ticket_id,actor_id,action,detail,created_at) VALUES(?,?,?,?,?,?)',(tenant,tid,user,'finished_goods_stored',json.dumps(data),stamp))
 
 
+def shelf_destination(conn, tenant, ticket, unit=None):
+    """Use the saved route or an actual shelf receipt for this traveler."""
+    tid=ticket['id']
+    uid=unit['id'] if unit else None
+    cache=g.setdefault('shelf_destinations', {})
+    if (tenant,tid) not in cache:
+        destination=job(conn,tenant,tid) or {}
+        name=destination.get('name') if destination.get('local') else None
+        stored={}
+        if not name:
+            receipts=[json.loads(r['detail']) for r in conn.execute(
+                "SELECT detail FROM events WHERE tenant_id=? AND ticket_id=? AND action='finished_goods_stored'",
+                (tenant,tid))]
+            for receipt in receipts:
+                for code in receipt.get('unit_ids',[]):
+                    stored[code]=receipt.get('destination') or 'Main stock'
+            if receipts and sum(r['quantity'] for r in receipts)==ticket['quantity']:
+                stored[None]=receipts[-1].get('destination') or 'Main stock'
+        cache[tenant,tid]=name,stored
+    name,stored=cache[tenant,tid]
+    return name or stored.get(uid)
+
+
 def register(app,db,roles_required,now):
     @app.context_processor
     def context():
@@ -77,7 +100,7 @@ def register(app,db,roles_required,now):
             if not g.tenant:return []
             types=destination_types(db(),g.tenant['id'])
             return [dict(d,kind=types.get(d['id'],'customer')) for d in db().execute('SELECT * FROM shipping_destinations WHERE tenant_id=? AND active=1 ORDER BY name',(g.tenant['id'],))]
-        return dict(destination_types=lambda:destination_types(db(),g.tenant['id']),delivery_destinations=choices,local_stock_destination=lambda:setting(db(),g.tenant['id']),delivery_choice=lambda rid:request_choice(db(),g.tenant['id'],rid),production_destination=lambda tid:job(db(),g.tenant['id'],tid))
+        return dict(shelf_destination=lambda ticket,unit=None:shelf_destination(db(),g.tenant['id'],ticket,unit),destination_types=lambda:destination_types(db(),g.tenant['id']),delivery_destinations=choices,local_stock_destination=lambda:setting(db(),g.tenant['id']),delivery_choice=lambda rid:request_choice(db(),g.tenant['id'],rid),production_destination=lambda tid:job(db(),g.tenant['id'],tid))
 
     @app.post('/admin/destination-type')
     @roles_required('admin')
